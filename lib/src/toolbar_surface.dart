@@ -8,6 +8,7 @@ import 'toolbar_entry.dart';
 import 'toolbar_geometry.dart';
 import 'toolbar_placement.dart';
 import 'toolbar_state.dart';
+import 'toolbar_state_store.dart';
 import 'ui/dockable_frame.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
@@ -76,7 +77,7 @@ class DockableToolbarSurface extends StatefulWidget {
 // ---------------------------------------------------------------------------
 
 class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
-  final Map<String, ToolbarState> _states = {};
+  final ToolbarStateStore _toolbarStore = ToolbarStateStore();
 
   String? _draggingId;
   Offset? _dragPanelOffset;
@@ -90,17 +91,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   Size? _pendingNormalizeBounds;
   Size? _lastLayoutBounds;
 
-  // Per-toolbar orientation-sync guards so we only reschedule when needed.
-  final Map<String, DockableToolbarOrientation> _lastKnownOrientation = {};
-
   @override
   void initState() {
     super.initState();
-    for (final DockableToolbarEntry entry in widget.toolbars) {
-      _states[entry.id] = ToolbarState(
-        initialPlacement: entry.initialPlacement,
-      );
-    }
+    _toolbarStore.seed(widget.toolbars);
     _attachController();
     _scheduleSizeSync();
   }
@@ -114,26 +108,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       _attachController();
     }
 
-    final Set<String> oldIds = oldWidget.toolbars
-        .map((DockableToolbarEntry e) => e.id)
-        .toSet();
-    final Set<String> newIds = widget.toolbars
-        .map((DockableToolbarEntry e) => e.id)
-        .toSet();
-
-    // Add state for new toolbar ids.
-    for (final DockableToolbarEntry entry in widget.toolbars) {
-      if (!oldIds.contains(entry.id)) {
-        _states[entry.id] = ToolbarState(
-          initialPlacement: entry.initialPlacement,
-        );
-      }
-    }
-
-    // Remove state for toolbars that are no longer in the list.
-    for (final String id in oldIds.difference(newIds)) {
-      _states.remove(id);
-      _lastKnownOrientation.remove(id);
+    final List<String> removedIds = _toolbarStore.syncEntries(
+      oldEntries: oldWidget.toolbars,
+      newEntries: widget.toolbars,
+    );
+    for (final String id in removedIds) {
       if (_draggingId == id) {
         _draggingId = null;
         _dragPanelOffset = null;
@@ -172,7 +151,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         // reschedule a size sync if so.
         bool orientationChanged = false;
         for (final DockableToolbarEntry entry in widget.toolbars) {
-          final ToolbarState? state = _states[entry.id];
+          final ToolbarState? state = _toolbarStore.stateFor(entry.id);
           if (state == null) {
             continue;
           }
@@ -180,8 +159,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
             id: entry.id,
             entry: entry,
           );
-          if (_lastKnownOrientation[entry.id] != effective) {
-            _lastKnownOrientation[entry.id] = effective;
+          if (_toolbarStore.updateKnownOrientation(entry.id, effective)) {
             orientationChanged = true;
           }
         }
@@ -219,7 +197,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         // One positioned frame per toolbar.
         final bool dragActive = _draggingId != null;
         for (final DockableToolbarEntry entry in widget.toolbars) {
-          final ToolbarState? state = _states[entry.id];
+          final ToolbarState? state = _toolbarStore.stateFor(entry.id);
           if (state == null) {
             continue;
           }
@@ -334,7 +312,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
       for (final MapEntry<String, DockableToolbarPlacement> request
           in requestedPlacements.entries) {
-        final ToolbarState? state = _states[request.key];
+        final ToolbarState? state = _toolbarStore.stateFor(request.key);
         final DockableToolbarEntry? entry = _entryForId(request.key);
         if (state == null || entry == null) {
           continue;
@@ -382,7 +360,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
 
     for (final String id in changedIds) {
-      final ToolbarState? state = _states[id];
+      final ToolbarState? state = _toolbarStore.stateFor(id);
       final DockableToolbarEntry? entry = _entryForId(id);
       if (state == null || entry == null) {
         continue;
@@ -406,7 +384,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         _hoveredDropTarget!.edge,
       );
     }
-    return _states[id]?.placement.orientation ??
+    return _toolbarStore.stateFor(id)?.placement.orientation ??
         entry.initialPlacement.orientation;
   }
 
@@ -414,7 +392,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required String id,
     required DockableToolbarEntry entry,
   }) {
-    final ToolbarState? state = _states[id];
+    final ToolbarState? state = _toolbarStore.stateFor(id);
     if (state == null || state.placement.isDocked) {
       return;
     }
@@ -442,7 +420,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (_draggingId != null) {
       return;
     }
-    final ToolbarState? state = _states[id];
+    final ToolbarState? state = _toolbarStore.stateFor(id);
     if (state == null) {
       return;
     }
@@ -476,7 +454,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (_draggingId == null) {
       return;
     }
-    final ToolbarState? state = _states[_draggingId!];
+    final ToolbarState? state = _toolbarStore.stateFor(_draggingId!);
     if (state == null) {
       return;
     }
@@ -525,7 +503,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       return;
     }
     final String id = _draggingId!;
-    final ToolbarState? state = _states[id];
+    final ToolbarState? state = _toolbarStore.stateFor(id);
     if (state == null) {
       _draggingId = null;
       return;
@@ -584,7 +562,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // -------------------------------------------------------------------------
 
   Offset _resolvedTopLeft({required String id, required Size bounds}) {
-    final ToolbarState? state = _states[id];
+    final ToolbarState? state = _toolbarStore.stateFor(id);
     if (state == null) {
       return Offset.zero;
     }
@@ -655,7 +633,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
       bool changed = false;
       for (final DockableToolbarEntry entry in widget.toolbars) {
-        final ToolbarState? state = _states[entry.id];
+        final ToolbarState? state = _toolbarStore.stateFor(entry.id);
         if (state == null) {
           continue;
         }
@@ -700,7 +678,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
     // Floating: maintain or compute anchor so the panel tracks the edge it
     // is closest to during resize.
-    final ToolbarState state = _states[id]!;
+    final ToolbarState state = _toolbarStore.stateFor(id)!;
     FloatingPanelAnchor anchor =
         state.floatingAnchor ??
         DockableToolbarGeometry.anchorFromOffset(
@@ -862,7 +840,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         if (!entry.dockable) {
           continue;
         }
-        final ToolbarState? state = _states[entry.id];
+        final ToolbarState? state = _toolbarStore.stateFor(entry.id);
         if (state == null) {
           continue;
         }
@@ -907,7 +885,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   void _emitAllPlacementChanges() {
     for (final DockableToolbarEntry entry in widget.toolbars) {
-      final ToolbarState? state = _states[entry.id];
+      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
       if (state != null) {
         entry.onPlacementChanged?.call(state.placement);
       }
@@ -936,7 +914,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   void _syncSizes() {
     bool changed = false;
     for (final DockableToolbarEntry entry in widget.toolbars) {
-      final ToolbarState? state = _states[entry.id];
+      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
       if (state == null) {
         continue;
       }
