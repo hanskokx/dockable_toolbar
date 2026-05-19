@@ -2,12 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'drop_target.dart';
+import 'drop_targets_painter.dart';
+import 'floating_panel_anchor.dart';
 import 'toolbar_entry.dart';
 import 'toolbar_placement.dart';
-
-// ---------------------------------------------------------------------------
-// Public surface widget
-// ---------------------------------------------------------------------------
+import 'toolbar_state.dart';
+import 'ui/dockable_frame.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
 ///
@@ -66,52 +67,14 @@ class DockableToolbarSurface extends StatefulWidget {
 // Internal state helpers
 // ---------------------------------------------------------------------------
 
-class _ToolbarState {
-  _ToolbarState({required DockableToolbarPlacement initialPlacement})
-    : placement = initialPlacement;
-
-  DockableToolbarPlacement placement;
-  Size size = Size.zero;
-  _FloatingPanelAnchor? floatingAnchor;
-  final GlobalKey key = GlobalKey();
-}
-
-class _FloatingAxisAnchor {
-  const _FloatingAxisAnchor({required this.fromEnd, required this.distance});
-
-  final bool fromEnd;
-  final double distance;
-}
-
-class _FloatingPanelAnchor {
-  const _FloatingPanelAnchor({
-    required this.horizontal,
-    required this.vertical,
-  });
-
-  final _FloatingAxisAnchor horizontal;
-  final _FloatingAxisAnchor vertical;
-}
-
-class _DropTarget {
-  const _DropTarget({required this.edge, required this.rect});
-
-  final DockableToolbarDockEdge edge;
-  final Rect rect;
-}
-
-// ---------------------------------------------------------------------------
-// State
-// ---------------------------------------------------------------------------
-
 class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
-  final Map<String, _ToolbarState> _states = {};
+  final Map<String, ToolbarState> _states = {};
 
   String? _draggingId;
   Offset? _dragPanelOffset;
   Offset? _dragPointerOffset;
   Offset? _dragPointerToPanelDelta;
-  _DropTarget? _hoveredDropTarget;
+  DropTarget? _hoveredDropTarget;
   EdgeInsets? _lastEmittedDockedInsets;
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
@@ -122,15 +85,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   static const double _dockTargetThickness = 52;
 
-  // -------------------------------------------------------------------------
-  // Lifecycle
-  // -------------------------------------------------------------------------
-
   @override
   void initState() {
     super.initState();
     for (final DockableToolbarEntry entry in widget.toolbars) {
-      _states[entry.id] = _ToolbarState(
+      _states[entry.id] = ToolbarState(
         initialPlacement: entry.initialPlacement,
       );
     }
@@ -151,7 +110,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     // Add state for new toolbar ids.
     for (final DockableToolbarEntry entry in widget.toolbars) {
       if (!oldIds.contains(entry.id)) {
-        _states[entry.id] = _ToolbarState(
+        _states[entry.id] = ToolbarState(
           initialPlacement: entry.initialPlacement,
         );
       }
@@ -178,10 +137,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     super.dispose();
   }
 
-  // -------------------------------------------------------------------------
-  // Build
-  // -------------------------------------------------------------------------
-
   @override
   Widget build(BuildContext context) {
     if (widget.toolbars.isEmpty) {
@@ -191,13 +146,16 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size bounds = constraints.biggest;
+
+        // TODO: Side-effects
         _ensurePlacementsInBounds(bounds: bounds);
 
+        // TODO: Move to didChangeDependencies
         // Check whether any orientation changed since the last build and
         // reschedule a size sync if so.
         bool orientationChanged = false;
         for (final DockableToolbarEntry entry in widget.toolbars) {
-          final _ToolbarState? state = _states[entry.id];
+          final ToolbarState? state = _states[entry.id];
           if (state == null) {
             continue;
           }
@@ -215,10 +173,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         }
 
         // Compute drop targets for the active drag (only for dockable panels).
-        final List<_DropTarget> activeDropTargets =
+        final List<DropTarget> activeDropTargets =
             _draggingId != null && _isDockable(_draggingId!)
             ? _visibleDropTargets(bounds: bounds)
-            : const <_DropTarget>[];
+            : const <DropTarget>[];
 
         final List<Widget> stackChildren = <Widget>[];
 
@@ -230,7 +188,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
               child: CustomPaint(
                 painter: activeDropTargets.isEmpty
                     ? null
-                    : _DropTargetsPainter(
+                    : DropTargetsPainter(
                         targets: activeDropTargets,
                         color: Theme.of(
                           context,
@@ -244,7 +202,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         // One positioned frame per toolbar.
         final bool dragActive = _draggingId != null;
         for (final DockableToolbarEntry entry in widget.toolbars) {
-          final _ToolbarState? state = _states[entry.id];
+          final ToolbarState? state = _states[entry.id];
           if (state == null) {
             continue;
           }
@@ -261,7 +219,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
               key: ValueKey<String>('dockable_toolbar_positioned_${entry.id}'),
               left: topLeft.dx,
               top: topLeft.dy,
-              child: _DockableFrame(
+              child: DockableFrame(
                 key: state.key,
                 orientation: orientation,
                 isFloating: !isDocked,
@@ -314,7 +272,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required String id,
     required DockableToolbarEntry entry,
   }) {
-    final _ToolbarState? state = _states[id];
+    final ToolbarState? state = _states[id];
     if (state == null || state.placement.isDocked) {
       return;
     }
@@ -342,7 +300,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (_draggingId != null) {
       return;
     }
-    final _ToolbarState? state = _states[id];
+    final ToolbarState? state = _states[id];
     if (state == null) {
       return;
     }
@@ -376,7 +334,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (_draggingId == null) {
       return;
     }
-    final _ToolbarState? state = _states[_draggingId!];
+    final ToolbarState? state = _states[_draggingId!];
     if (state == null) {
       return;
     }
@@ -396,7 +354,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       padding: widget.canvasPadding,
     );
 
-    final _DropTarget? hovered = _isDockable(_draggingId!)
+    final DropTarget? hovered = _isDockable(_draggingId!)
         ? _nearestVisibleDropTarget(
             pointerOffset: pointerOffset,
             bounds: bounds,
@@ -425,7 +383,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       return;
     }
     final String id = _draggingId!;
-    final _ToolbarState? state = _states[id];
+    final ToolbarState? state = _states[id];
     if (state == null) {
       _draggingId = null;
       return;
@@ -440,7 +398,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       state.size.height,
     );
 
-    final _DropTarget? target = _isDockable(id)
+    final DropTarget? target = _isDockable(id)
         ? _dropTargetUnderPanelRect(
             panelRect: panelRect,
             targets: _allDropTargets(bounds: bounds),
@@ -484,7 +442,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // -------------------------------------------------------------------------
 
   Offset _resolvedTopLeft({required String id, required Size bounds}) {
-    final _ToolbarState? state = _states[id];
+    final ToolbarState? state = _states[id];
     if (state == null) {
       return Offset.zero;
     }
@@ -555,7 +513,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
       bool changed = false;
       for (final DockableToolbarEntry entry in widget.toolbars) {
-        final _ToolbarState? state = _states[entry.id];
+        final ToolbarState? state = _states[entry.id];
         if (state == null) {
           continue;
         }
@@ -601,8 +559,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
     // Floating: maintain or compute anchor so the panel tracks the edge it
     // is closest to during resize.
-    final _ToolbarState state = _states[id]!;
-    _FloatingPanelAnchor anchor =
+    final ToolbarState state = _states[id]!;
+    FloatingPanelAnchor anchor =
         state.floatingAnchor ??
         _anchorFromOffset(
           offset: placement.offset,
@@ -629,10 +587,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return _entryForId(id)?.dockable ?? false;
   }
 
-  List<_DropTarget> _allDropTargets({required Size bounds}) {
+  List<DropTarget> _allDropTargets({required Size bounds}) {
     return DockableToolbarDockEdge.values
         .map(
-          (DockableToolbarDockEdge edge) => _DropTarget(
+          (DockableToolbarDockEdge edge) => DropTarget(
             edge: edge,
             rect: _dropRectForEdge(
               bounds: bounds,
@@ -644,9 +602,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         .toList(growable: false);
   }
 
-  List<_DropTarget> _visibleDropTargets({required Size bounds}) {
+  List<DropTarget> _visibleDropTargets({required Size bounds}) {
     if (_draggingId == null || _dragPointerOffset == null) {
-      return const <_DropTarget>[];
+      return const <DropTarget>[];
     }
     return _visibleDropTargetsForPointer(
       pointerOffset: _dragPointerOffset,
@@ -654,21 +612,21 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
   }
 
-  List<_DropTarget> _visibleDropTargetsForPointer({
+  List<DropTarget> _visibleDropTargetsForPointer({
     required Offset? pointerOffset,
     required Size bounds,
   }) {
     if (pointerOffset == null) {
-      return const <_DropTarget>[];
+      return const <DropTarget>[];
     }
-    final List<_DropTarget> all = _allDropTargets(bounds: bounds);
+    final List<DropTarget> all = _allDropTargets(bounds: bounds);
     if (all.isEmpty) {
-      return const <_DropTarget>[];
+      return const <DropTarget>[];
     }
 
     final Map<DockableToolbarDockEdge, double> distances =
         <DockableToolbarDockEdge, double>{};
-    for (final _DropTarget target in all) {
+    for (final DropTarget target in all) {
       distances[target.edge] = _distanceToRect(pointerOffset, target.rect);
     }
 
@@ -677,7 +635,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
     const double nearEdgeThreshold = 72;
     if (minDistance > nearEdgeThreshold) {
-      return const <_DropTarget>[];
+      return const <DropTarget>[];
     }
 
     const double cornerTolerance = 14;
@@ -690,24 +648,24 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     });
 
     return all
-        .where((_DropTarget t) => visibleEdges.contains(t.edge))
+        .where((DropTarget t) => visibleEdges.contains(t.edge))
         .toList(growable: false);
   }
 
-  _DropTarget? _nearestVisibleDropTarget({
+  DropTarget? _nearestVisibleDropTarget({
     required Offset pointerOffset,
     required Size bounds,
   }) {
-    final List<_DropTarget> visible = _visibleDropTargetsForPointer(
+    final List<DropTarget> visible = _visibleDropTargetsForPointer(
       pointerOffset: pointerOffset,
       bounds: bounds,
     );
     if (visible.isEmpty) {
       return null;
     }
-    _DropTarget? best;
+    DropTarget? best;
     double bestDist = double.infinity;
-    for (final _DropTarget t in visible) {
+    for (final DropTarget t in visible) {
       final double d = _distanceToRect(pointerOffset, t.rect);
       if (d < bestDist) {
         bestDist = d;
@@ -717,13 +675,13 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return best;
   }
 
-  _DropTarget? _dropTargetUnderPanelRect({
+  DropTarget? _dropTargetUnderPanelRect({
     required Rect panelRect,
-    required List<_DropTarget> targets,
+    required List<DropTarget> targets,
   }) {
-    _DropTarget? best;
+    DropTarget? best;
     double bestArea = 0;
-    for (final _DropTarget t in targets) {
+    for (final DropTarget t in targets) {
       final Rect overlap = panelRect.intersect(t.rect);
       final double area = overlap.width * overlap.height;
       if (area > bestArea) {
@@ -757,7 +715,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         if (!entry.dockable) {
           continue;
         }
-        final _ToolbarState? state = _states[entry.id];
+        final ToolbarState? state = _states[entry.id];
         if (state == null) {
           continue;
         }
@@ -793,7 +751,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   void _emitPlacementChange({
     required String id,
-    required _ToolbarState state,
+    required ToolbarState state,
     required DockableToolbarEntry entry,
   }) {
     entry.onPlacementChanged?.call(state.placement);
@@ -802,7 +760,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   void _emitAllPlacementChanges() {
     for (final DockableToolbarEntry entry in widget.toolbars) {
-      final _ToolbarState? state = _states[entry.id];
+      final ToolbarState? state = _states[entry.id];
       if (state != null) {
         entry.onPlacementChanged?.call(state.placement);
       }
@@ -831,7 +789,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   void _syncSizes() {
     bool changed = false;
     for (final DockableToolbarEntry entry in widget.toolbars) {
-      final _ToolbarState? state = _states[entry.id];
+      final ToolbarState? state = _states[entry.id];
       if (state == null) {
         continue;
       }
@@ -890,7 +848,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     };
   }
 
-  static _FloatingPanelAnchor _anchorFromOffset({
+  static FloatingPanelAnchor _anchorFromOffset({
     required Offset offset,
     required Size panelSize,
     required Size bounds,
@@ -915,12 +873,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         );
     final bool fromBottom = bottomDist < topDist;
 
-    return _FloatingPanelAnchor(
-      horizontal: _FloatingAxisAnchor(
+    return FloatingPanelAnchor(
+      horizontal: FloatingAxisAnchor(
         fromEnd: fromRight,
         distance: fromRight ? rightDist : leftDist,
       ),
-      vertical: _FloatingAxisAnchor(
+      vertical: FloatingAxisAnchor(
         fromEnd: fromBottom,
         distance: fromBottom ? bottomDist : topDist,
       ),
@@ -928,7 +886,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   static Offset _offsetFromAnchor({
-    required _FloatingPanelAnchor anchor,
+    required FloatingPanelAnchor anchor,
     required Size panelSize,
     required Size bounds,
     required EdgeInsets padding,
@@ -1016,297 +974,5 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         ? rect.top - point.dy
         : (point.dy > rect.bottom ? point.dy - rect.bottom : 0);
     return math.sqrt(dx * dx + dy * dy);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Drop targets painter
-// ---------------------------------------------------------------------------
-
-class _DropTargetsPainter extends CustomPainter {
-  const _DropTargetsPainter({required this.targets, required this.color});
-
-  final List<_DropTarget> targets;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (targets.isEmpty) {
-      return;
-    }
-    Path merged = Path();
-    bool hasPath = false;
-    for (final _DropTarget target in targets) {
-      final Path next = Path()
-        ..addRRect(
-          RRect.fromRectAndRadius(target.rect, const Radius.circular(10)),
-        );
-      if (!hasPath) {
-        merged = next;
-        hasPath = true;
-      } else {
-        merged = Path.combine(PathOperation.union, merged, next);
-      }
-    }
-    canvas.drawPath(
-      merged,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DropTargetsPainter old) {
-    return old.targets != targets || old.color != color;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Dockable frame — drag handle + orientation toggle shell
-// ---------------------------------------------------------------------------
-
-class _DockableFrame extends StatelessWidget {
-  const _DockableFrame({
-    super.key,
-    required this.orientation,
-    required this.isFloating,
-    required this.handleKey,
-    required this.onPanStart,
-    required this.onPanUpdate,
-    required this.onPanEnd,
-    required this.child,
-    required this.showFloatingOrientationToggle,
-    required this.orientationToggleTooltip,
-    required this.showTooltips,
-    required this.ignoreContentPointer,
-    this.floatingOrientationToggleKey,
-    this.onFloatingToggleOrientation,
-  });
-
-  final DockableToolbarOrientation orientation;
-  final bool isFloating;
-  final Key handleKey;
-  final ValueChanged<DragStartDetails> onPanStart;
-  final ValueChanged<DragUpdateDetails> onPanUpdate;
-  final VoidCallback onPanEnd;
-  final Widget child;
-  final bool showFloatingOrientationToggle;
-  final String orientationToggleTooltip;
-  final bool showTooltips;
-  final bool ignoreContentPointer;
-  final Key? floatingOrientationToggleKey;
-  final VoidCallback? onFloatingToggleOrientation;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color gripColor = scheme.onSurface.withValues(alpha: 0.58);
-    final Color frameColor = scheme.surfaceContainerLow;
-
-    final double frameInnerInset = isFloating ? 4 : 0;
-    const double gripRailExtent = 18;
-    const double toggleRailExtent = 38;
-    const EdgeInsets toggleRailPadding = EdgeInsets.all(6);
-    final bool isHorizontal =
-        orientation == DockableToolbarOrientation.horizontal;
-
-    final Widget grip = MouseRegion(
-      cursor: SystemMouseCursors.move,
-      child: GestureDetector(
-        key: handleKey,
-        behavior: HitTestBehavior.opaque,
-        onPanStart: onPanStart,
-        onPanUpdate: onPanUpdate,
-        onPanEnd: (_) => onPanEnd(),
-        child: isHorizontal
-            ? Container(
-                width: 14,
-                margin: EdgeInsets.fromLTRB(
-                  4,
-                  isFloating ? 10 : 6,
-                  0,
-                  isFloating ? 10 : 6,
-                ),
-                alignment: Alignment.center,
-                child: _ToolbarGripDots(axis: Axis.vertical, color: gripColor),
-              )
-            : Container(
-                height: 14,
-                margin: EdgeInsets.fromLTRB(
-                  isFloating ? 10 : 8,
-                  4,
-                  isFloating ? 10 : 8,
-                  0,
-                ),
-                alignment: Alignment.center,
-                child: _ToolbarGripDots(
-                  axis: Axis.horizontal,
-                  color: gripColor,
-                ),
-              ),
-      ),
-    );
-
-    final bool showToggle =
-        isFloating &&
-        showFloatingOrientationToggle &&
-        onFloatingToggleOrientation != null;
-
-    final Widget orientationToggleButton = IconButton(
-      key: floatingOrientationToggleKey,
-      onPressed: onFloatingToggleOrientation,
-      icon: Icon(isHorizontal ? Icons.swap_vert : Icons.swap_horiz, size: 16),
-      style: IconButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        minimumSize: const Size.square(26),
-        maximumSize: const Size.square(26),
-        padding: EdgeInsets.zero,
-        backgroundColor: scheme.surface.withValues(alpha: 0.08),
-        foregroundColor: scheme.onSurface.withValues(alpha: 0.86),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
-          side: BorderSide(color: scheme.outline.withValues(alpha: 0.28)),
-        ),
-      ),
-    );
-    final Widget orientationToggle = showTooltips
-        ? Tooltip(
-            message: orientationToggleTooltip,
-            child: orientationToggleButton,
-          )
-        : orientationToggleButton;
-
-    final EdgeInsets contentPadding = EdgeInsets.only(
-      left: frameInnerInset + (isHorizontal ? gripRailExtent : 0),
-      top: frameInnerInset + (!isHorizontal ? gripRailExtent : 0),
-      right:
-          frameInnerInset + (isHorizontal && showToggle ? toggleRailExtent : 0),
-      bottom:
-          frameInnerInset +
-          (!isHorizontal && showToggle ? toggleRailExtent : 0),
-    );
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: frameColor,
-          border: isFloating
-              ? Border.all(color: scheme.outline.withValues(alpha: 0.28))
-              : null,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Stack(
-          children: <Widget>[
-            Padding(
-              padding: contentPadding,
-              child: IgnorePointer(
-                ignoring: ignoreContentPointer,
-                child: _ToolbarScrollableViewport(
-                  axis: isHorizontal ? Axis.horizontal : Axis.vertical,
-                  indicatorColor: scheme.onSurface.withValues(alpha: 0.62),
-                  child: child,
-                ),
-              ),
-            ),
-            if (isHorizontal)
-              Positioned(left: 2, top: 2, bottom: 2, child: grip)
-            else
-              Positioned(left: 2, right: 2, top: 2, child: grip),
-            if (showToggle)
-              if (isHorizontal)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: toggleRailExtent,
-                  child: Padding(
-                    padding: toggleRailPadding,
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: orientationToggle,
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: toggleRailExtent,
-                  child: Padding(
-                    padding: toggleRailPadding,
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: orientationToggle,
-                    ),
-                  ),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Grip dots
-// ---------------------------------------------------------------------------
-
-class _ToolbarGripDots extends StatelessWidget {
-  const _ToolbarGripDots({required this.axis, required this.color});
-
-  final Axis axis;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool isHorizontal = axis == Axis.horizontal;
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Flex(
-        direction: axis,
-        mainAxisSize: MainAxisSize.min,
-        children: List<Widget>.generate(4, (int _) {
-          return Container(
-            width: isHorizontal ? 3 : 2,
-            height: isHorizontal ? 2 : 3,
-            margin: isHorizontal
-                ? const EdgeInsets.symmetric(horizontal: 1.5)
-                : const EdgeInsets.symmetric(vertical: 1.5),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(999),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Scrollable viewport with overflow indicators
-// ---------------------------------------------------------------------------
-
-class _ToolbarScrollableViewport extends StatelessWidget {
-  const _ToolbarScrollableViewport({
-    required this.axis,
-    required this.child,
-    required this.indicatorColor,
-  });
-
-  final Axis axis;
-  final Widget child;
-  final Color indicatorColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: axis,
-      physics: const ClampingScrollPhysics(),
-      child: child,
-    );
   }
 }
