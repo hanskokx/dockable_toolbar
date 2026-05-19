@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'drop_target.dart';
-import 'floating_panel_anchor.dart';
 import 'toolbar_command_controller.dart';
 import 'toolbar_controller.dart';
 import 'toolbar_controller_lifecycle.dart';
 import 'toolbar_drag_controller.dart';
 import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
-import 'toolbar_geometry.dart';
+import 'toolbar_layout_controller.dart';
 import 'toolbar_placement.dart';
 import 'toolbar_placement_coordinator.dart';
 import 'toolbar_state.dart';
@@ -86,6 +85,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   late final ToolbarCommandController _commandController;
   late final ToolbarControllerLifecycle _controllerLifecycle;
   late final ToolbarDragController _dragController;
+  late final ToolbarLayoutController _layoutController;
   late final ToolbarPlacementCoordinator _placementCoordinator;
 
   bool _sizeSyncScheduled = false;
@@ -115,6 +115,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
+    );
+    _layoutController = ToolbarLayoutController(
+      toolbarStore: _toolbarStore,
+      dragSession: _dragSession,
+      entries: () => widget.toolbars,
+      canvasPadding: () => widget.canvasPadding,
     );
     _placementCoordinator = ToolbarPlacementCoordinator(
       toolbarStore: _toolbarStore,
@@ -173,10 +179,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           if (state == null) {
             continue;
           }
-          final DockableToolbarOrientation effective = _effectiveOrientation(
-            id: entry.id,
-            entry: entry,
-          );
+          final DockableToolbarOrientation effective = _layoutController
+              .effectiveOrientation(id: entry.id, entry: entry);
           if (_toolbarStore.updateKnownOrientation(entry.id, effective)) {
             orientationChanged = true;
           }
@@ -188,8 +192,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         // Compute drop targets for the active drag (only for dockable panels).
         final List<DropTarget> activeDropTargets =
             _dragSession.draggingId != null &&
-                _isDockable(_dragSession.draggingId!)
-            ? _visibleDropTargets(bounds: bounds)
+                _layoutController.isDockable(_dragSession.draggingId!)
+            ? _layoutController.visibleDropTargets(bounds: bounds)
             : const <DropTarget>[];
 
         return ToolbarSurfaceStackBuilder(
@@ -199,9 +203,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           dragActive: _dragSession.isActive,
           stateFor: _toolbarStore.stateFor,
           resolveTopLeft: (String id, Size panelBounds) =>
-              _resolvedTopLeft(id: id, bounds: panelBounds),
+              _layoutController.resolvedTopLeft(id: id, bounds: panelBounds),
           effectiveOrientation: (String id, DockableToolbarEntry entry) =>
-              _effectiveOrientation(id: id, entry: entry),
+              _layoutController.effectiveOrientation(id: id, entry: entry),
           isDragging: _dragSession.isDragging,
           onToggleOrientation: (String id) {
             final DockableToolbarEntry? entry = widget.toolbars.withId(id);
@@ -249,26 +253,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Orientation
-  // -------------------------------------------------------------------------
-
-  DockableToolbarOrientation _effectiveOrientation({
-    required String id,
-    required DockableToolbarEntry entry,
-  }) {
-    // Preview the dock-edge orientation while the user is hovering a target.
-    if (_dragSession.isDragging(id) &&
-        entry.dockable &&
-        _dragSession.hoveredDropTarget != null) {
-      return DockableToolbarGeometry.orientationForEdge(
-        _dragSession.hoveredDropTarget!.edge,
-      );
-    }
-    return _toolbarStore.stateFor(id)?.placement.orientation ??
-        entry.initialPlacement.orientation;
-  }
-
   void _toggleOrientation({
     required String id,
     required DockableToolbarEntry entry,
@@ -297,7 +281,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required Size bounds,
     required DragStartDetails details,
   }) {
-    final Offset startTopLeft = _resolvedTopLeft(id: id, bounds: bounds);
+    final Offset startTopLeft = _layoutController.resolvedTopLeft(
+      id: id,
+      bounds: bounds,
+    );
     final Offset? pointerOffset = _globalToLocal(details.globalPosition);
 
     setState(() {
@@ -321,8 +308,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       _dragController.updateDrag(
         bounds: bounds,
         pointerOffset: pointerOffset,
-        isDockable: _isDockable,
-        nearestVisibleDropTarget: _nearestVisibleDropTarget,
+        isDockable: _layoutController.isDockable,
+        nearestVisibleDropTarget: _layoutController.nearestVisibleDropTarget,
         canvasPadding: widget.canvasPadding,
       );
     });
@@ -334,8 +321,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     setState(() {
       changedIds = _dragController.endDrag(
         bounds: bounds,
-        isDockable: _isDockable,
-        allDropTargets: (Size b) => _allDropTargets(bounds: b),
+        isDockable: _layoutController.isDockable,
+        allDropTargets: (Size b) => _layoutController.allDropTargets(bounds: b),
         canvasPadding: widget.canvasPadding,
       );
     });
@@ -343,60 +330,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (changedIds.isNotEmpty) {
       _commitPlacementUpdates(changedIds: changedIds);
     }
-  }
-
-  // -------------------------------------------------------------------------
-  // Position resolution
-  // -------------------------------------------------------------------------
-
-  Offset _resolvedTopLeft({required String id, required Size bounds}) {
-    final ToolbarState? state = _toolbarStore.stateFor(id);
-    if (state == null) {
-      return Offset.zero;
-    }
-
-    if (_dragSession.isDragging(id) && _dragSession.panelOffset != null) {
-      return _dragSession.panelOffset!;
-    }
-
-    final DockableToolbarPlacement placement = state.placement;
-    final Size panelSize = state.size;
-
-    if (!placement.isDocked) {
-      return DockableToolbarGeometry.clampOffset(
-        desired: placement.offset,
-        bounds: bounds,
-        panelSize: panelSize,
-        padding: widget.canvasPadding,
-      );
-    }
-
-    // Docked position.
-    final Offset dockedOffset = switch (placement.dockEdge!) {
-      DockableToolbarDockEdge.left => Offset(
-        widget.canvasPadding.left,
-        widget.canvasPadding.top,
-      ),
-      DockableToolbarDockEdge.right => Offset(
-        bounds.width - widget.canvasPadding.right - panelSize.width,
-        widget.canvasPadding.top,
-      ),
-      DockableToolbarDockEdge.top => Offset(
-        widget.canvasPadding.left,
-        widget.canvasPadding.top,
-      ),
-      DockableToolbarDockEdge.bottom => Offset(
-        widget.canvasPadding.left,
-        bounds.height - widget.canvasPadding.bottom - panelSize.height,
-      ),
-    };
-
-    return DockableToolbarGeometry.clampOffset(
-      desired: dockedOffset,
-      bounds: bounds,
-      panelSize: panelSize,
-      padding: widget.canvasPadding,
-    );
   }
 
   // -------------------------------------------------------------------------
@@ -444,140 +377,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required DockableToolbarPlacement placement,
     required Size bounds,
   }) {
-    // Non-dockable toolbars must always be floating.
-    if (!entry.dockable && placement.isDocked) {
-      return placement.copyWith(clearDock: true, dockLane: 0);
-    }
-
-    if (placement.isDocked) {
-      // Ensure orientation matches the docked edge.
-      final DockableToolbarOrientation edgeOrientation =
-          DockableToolbarGeometry.orientationForEdge(placement.dockEdge!);
-      return placement.copyWith(orientation: edgeOrientation, dockLane: 0);
-    }
-
-    // Floating: maintain or compute anchor so the panel tracks the edge it
-    // is closest to during resize.
-    final ToolbarState state = _toolbarStore.stateFor(id)!;
-    FloatingPanelAnchor anchor =
-        state.floatingAnchor ??
-        DockableToolbarGeometry.anchorFromOffset(
-          offset: placement.offset,
-          panelSize: state.size,
-          bounds: bounds,
-          padding: widget.canvasPadding,
-        );
-    state.floatingAnchor ??= anchor;
-
-    final Offset anchoredOffset = DockableToolbarGeometry.offsetFromAnchor(
-      anchor: anchor,
-      panelSize: state.size,
-      bounds: bounds,
-      padding: widget.canvasPadding,
-    );
-    return placement.copyWith(offset: anchoredOffset);
-  }
-
-  // -------------------------------------------------------------------------
-  // Drop targets
-  // -------------------------------------------------------------------------
-
-  bool _isDockable(String id) {
-    return widget.toolbars.withId(id)?.dockable ?? false;
-  }
-
-  List<DropTarget> _allDropTargets({required Size bounds}) {
-    return DockableToolbarDockEdge.values
-        .map(
-          (DockableToolbarDockEdge edge) => DropTarget(
-            edge: edge,
-            rect: DockableToolbarGeometry.dropRectForEdge(
-              bounds: bounds,
-              edge: edge,
-              padding: widget.canvasPadding,
-            ),
-          ),
-        )
-        .toList(growable: false);
-  }
-
-  List<DropTarget> _visibleDropTargets({required Size bounds}) {
-    if (_dragSession.draggingId == null || _dragSession.pointerOffset == null) {
-      return const <DropTarget>[];
-    }
-    return _visibleDropTargetsForPointer(
-      pointerOffset: _dragSession.pointerOffset,
+    return _layoutController.normalizedPlacement(
+      id: id,
+      entry: entry,
+      placement: placement,
       bounds: bounds,
     );
-  }
-
-  List<DropTarget> _visibleDropTargetsForPointer({
-    required Offset? pointerOffset,
-    required Size bounds,
-  }) {
-    if (pointerOffset == null) {
-      return const <DropTarget>[];
-    }
-    final List<DropTarget> all = _allDropTargets(bounds: bounds);
-    if (all.isEmpty) {
-      return const <DropTarget>[];
-    }
-
-    final Map<DockableToolbarDockEdge, double> distances =
-        <DockableToolbarDockEdge, double>{};
-    for (final DropTarget target in all) {
-      distances[target.edge] = DockableToolbarGeometry.distanceToRect(
-        pointerOffset,
-        target.rect,
-      );
-    }
-
-    final double minDistance = distances.values.reduce(
-      (double a, double b) => a < b ? a : b,
-    );
-    const double nearEdgeThreshold = 72;
-    if (minDistance > nearEdgeThreshold) {
-      return const <DropTarget>[];
-    }
-
-    const double cornerTolerance = 14;
-    final Set<DockableToolbarDockEdge> visibleEdges =
-        <DockableToolbarDockEdge>{};
-    distances.forEach((DockableToolbarDockEdge edge, double distance) {
-      if (distance <= minDistance + cornerTolerance) {
-        visibleEdges.add(edge);
-      }
-    });
-
-    return all
-        .where((DropTarget t) => visibleEdges.contains(t.edge))
-        .toList(growable: false);
-  }
-
-  DropTarget? _nearestVisibleDropTarget({
-    required Offset pointerOffset,
-    required Size bounds,
-  }) {
-    final List<DropTarget> visible = _visibleDropTargetsForPointer(
-      pointerOffset: pointerOffset,
-      bounds: bounds,
-    );
-    if (visible.isEmpty) {
-      return null;
-    }
-    DropTarget? best;
-    double bestDist = double.infinity;
-    for (final DropTarget t in visible) {
-      final double d = DockableToolbarGeometry.distanceToRect(
-        pointerOffset,
-        t.rect,
-      );
-      if (d < bestDist) {
-        bestDist = d;
-        best = t;
-      }
-    }
-    return best;
   }
 
   void _commitPlacementUpdates({
