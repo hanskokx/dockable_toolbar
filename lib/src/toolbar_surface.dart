@@ -5,6 +5,7 @@ import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
 import 'toolbar_command_controller.dart';
 import 'toolbar_controller.dart';
+import 'toolbar_drag_controller.dart';
 import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
 import 'toolbar_geometry.dart';
@@ -83,6 +84,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
   final ToolbarDragSession _dragSession = ToolbarDragSession();
   late final ToolbarCommandController _commandController;
+  late final ToolbarDragController _dragController;
   late final ToolbarPlacementCoordinator _placementCoordinator;
 
   bool _sizeSyncScheduled = false;
@@ -95,6 +97,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     super.initState();
     _toolbarStore.seed(widget.toolbars);
     _commandController = ToolbarCommandController(
+      toolbarStore: _toolbarStore,
+      dragSession: _dragSession,
+      entries: () => widget.toolbars,
+    );
+    _dragController = ToolbarDragController(
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
@@ -374,141 +381,51 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required Size bounds,
     required DragStartDetails details,
   }) {
-    if (_dragSession.isActive) {
-      return;
-    }
-    final ToolbarState? state = _toolbarStore.stateFor(id);
-    if (state == null) {
-      return;
-    }
     final Offset startTopLeft = _resolvedTopLeft(id: id, bounds: bounds);
     final Offset? pointerOffset = _globalToLocal(details.globalPosition);
 
     setState(() {
-      _dragSession.begin(
+      _dragController.startDrag(
         id: id,
+        bounds: bounds,
         startTopLeft: startTopLeft,
         pointerOffset: pointerOffset,
+        canvasPadding: widget.canvasPadding,
       );
-      if (state.placement.isDocked) {
-        state.placement = state.placement.copyWith(
-          clearDock: true,
-          offset: startTopLeft,
-        );
-        state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
-          offset: startTopLeft,
-          panelSize: state.size,
-          bounds: bounds,
-          padding: widget.canvasPadding,
-        );
-      }
     });
   }
 
   void _updateDrag({required DragUpdateDetails details, required Size bounds}) {
-    final String? draggingId = _dragSession.draggingId;
-    if (draggingId == null) {
-      return;
-    }
-    final ToolbarState? state = _toolbarStore.stateFor(draggingId);
-    if (state == null) {
-      return;
-    }
-
     final Offset? pointerOffset = _globalToLocal(details.globalPosition);
     if (pointerOffset == null) {
       return;
     }
 
-    final Offset desired = _dragSession.pointerToPanelDelta == null
-        ? pointerOffset
-        : (pointerOffset - _dragSession.pointerToPanelDelta!);
-    final Offset clamped = DockableToolbarGeometry.clampOffset(
-      desired: desired,
-      bounds: bounds,
-      panelSize: state.size,
-      padding: widget.canvasPadding,
-    );
-
-    final DropTarget? hovered = _isDockable(draggingId)
-        ? _nearestVisibleDropTarget(
-            pointerOffset: pointerOffset,
-            bounds: bounds,
-          )
-        : null;
-
     setState(() {
-      _dragSession.update(
-        pointerOffset: pointerOffset,
-        panelOffset: clamped,
-        hoveredDropTarget: hovered,
-      );
-      state.placement = state.placement.copyWith(
-        clearDock: true,
-        offset: clamped,
-      );
-      state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
-        offset: clamped,
-        panelSize: state.size,
+      _dragController.updateDrag(
         bounds: bounds,
-        padding: widget.canvasPadding,
+        pointerOffset: pointerOffset,
+        isDockable: _isDockable,
+        nearestVisibleDropTarget: _nearestVisibleDropTarget,
+        canvasPadding: widget.canvasPadding,
       );
     });
   }
 
   void _endDrag({required Size bounds}) {
-    final String? draggingId = _dragSession.draggingId;
-    if (draggingId == null) {
-      return;
-    }
-    final String id = draggingId;
-    final ToolbarState? state = _toolbarStore.stateFor(id);
-    if (state == null) {
-      _dragSession.clear();
-      return;
-    }
-    final DockableToolbarEntry? entry = widget.toolbars.withId(id);
-
-    final Offset currentOffset =
-        _dragSession.panelOffset ?? state.placement.offset;
-    final Rect panelRect = Rect.fromLTWH(
-      currentOffset.dx,
-      currentOffset.dy,
-      state.size.width,
-      state.size.height,
-    );
-
-    final DropTarget? target = _isDockable(id)
-        ? _dropTargetUnderPanelRect(
-            panelRect: panelRect,
-            targets: _allDropTargets(bounds: bounds),
-          )
-        : null;
+    List<String> changedIds = const <String>[];
 
     setState(() {
-      if (target != null) {
-        state.placement = state.placement.copyWith(
-          dockEdge: target.edge,
-          dockLane: 0,
-          orientation: DockableToolbarGeometry.orientationForEdge(target.edge),
-        );
-        state.floatingAnchor = null;
-      } else {
-        state.placement = state.placement.copyWith(
-          clearDock: true,
-          offset: DockableToolbarGeometry.clampOffset(
-            desired: currentOffset,
-            bounds: bounds,
-            panelSize: state.size,
-            padding: widget.canvasPadding,
-          ),
-        );
-      }
-      _dragSession.clear();
+      changedIds = _dragController.endDrag(
+        bounds: bounds,
+        isDockable: _isDockable,
+        allDropTargets: (Size b) => _allDropTargets(bounds: b),
+        canvasPadding: widget.canvasPadding,
+      );
     });
 
-    if (entry != null) {
-      _commitPlacementUpdates(changedIds: <String>[id]);
+    if (changedIds.isNotEmpty) {
+      _commitPlacementUpdates(changedIds: changedIds);
     }
   }
 
@@ -741,23 +658,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       );
       if (d < bestDist) {
         bestDist = d;
-        best = t;
-      }
-    }
-    return best;
-  }
-
-  DropTarget? _dropTargetUnderPanelRect({
-    required Rect panelRect,
-    required List<DropTarget> targets,
-  }) {
-    DropTarget? best;
-    double bestArea = 0;
-    for (final DropTarget t in targets) {
-      final Rect overlap = panelRect.intersect(t.rect);
-      final double area = overlap.width * overlap.height;
-      if (area > bestArea) {
-        bestArea = area;
         best = t;
       }
     }
