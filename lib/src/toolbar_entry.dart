@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 
 import 'toolbar_placement.dart';
@@ -35,7 +36,8 @@ class DockableToolbarEntry {
   final Widget Function(
     BuildContext context,
     DockableToolbarOrientation orientation,
-  ) builder;
+  )
+  builder;
 
   /// Whether this toolbar can be docked to a surface edge.
   ///
@@ -60,4 +62,10 @@ class DockableToolbarEntry {
 
   /// Tooltip shown on the orientation toggle button.
   final String orientationToggleTooltip;
+}
+
+extension GetEntry on List<DockableToolbarEntry> {
+  DockableToolbarEntry? withId(String id) {
+    return firstWhereOrNull((DockableToolbarEntry e) => e.id == id);
+  }
 }

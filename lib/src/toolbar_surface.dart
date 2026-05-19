@@ -85,7 +85,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
   bool _controllerApplyScheduled = false;
-  Size? _pendingNormalizeBounds;
   Size? _lastLayoutBounds;
 
   @override
@@ -114,6 +113,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
 
     _scheduleSizeSync();
+    _scheduleNormalization();
     _scheduleControllerApply();
   }
 
@@ -132,10 +132,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size bounds = constraints.biggest;
-        _lastLayoutBounds = bounds;
-
-        // TODO: Side-effects
-        _ensurePlacementsInBounds(bounds: bounds);
+        _handleLayoutBoundsChanged(bounds);
 
         // TODO: Move to didChangeDependencies
         // Check whether any orientation changed since the last build and
@@ -282,6 +279,15 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     });
   }
 
+  void _handleLayoutBoundsChanged(Size bounds) {
+    if (_lastLayoutBounds == bounds) {
+      return;
+    }
+    _lastLayoutBounds = bounds;
+    _scheduleNormalization();
+    _scheduleControllerApply();
+  }
+
   void _applyControllerPlacements({required Size bounds}) {
     final Map<String, DockableToolbarPlacement> requestedPlacements =
         widget.controller?.takePendingPlacements() ??
@@ -301,7 +307,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       for (final MapEntry<String, DockableToolbarPlacement> request
           in requestedPlacements.entries) {
         final ToolbarState? state = _toolbarStore.stateFor(request.key);
-        final DockableToolbarEntry? entry = _entryForId(request.key);
+        final DockableToolbarEntry? entry = widget.toolbars.withId(request.key);
         if (state == null || entry == null) {
           continue;
         }
@@ -487,7 +493,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       _dragSession.clear();
       return;
     }
-    final DockableToolbarEntry? entry = _entryForId(id);
+    final DockableToolbarEntry? entry = widget.toolbars.withId(id);
 
     final Offset currentOffset =
         _dragSession.panelOffset ?? state.placement.offset;
@@ -590,8 +596,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // Bounds enforcement & anchor normalization
   // -------------------------------------------------------------------------
 
-  void _ensurePlacementsInBounds({required Size bounds}) {
-    _pendingNormalizeBounds = bounds;
+  void _scheduleNormalization() {
     if (!mounted || _normalizeScheduled) {
       return;
     }
@@ -602,37 +607,42 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       if (!mounted) {
         return;
       }
-
-      final Size applyBounds = _pendingNormalizeBounds ?? bounds;
-      _pendingNormalizeBounds = null;
-
-      bool changed = false;
-      final List<String> changedIds = <String>[];
-      for (final DockableToolbarEntry entry in widget.toolbars) {
-        final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-        if (state == null) {
-          continue;
-        }
-        final DockableToolbarPlacement next = _normalizedPlacement(
-          id: entry.id,
-          entry: entry,
-          placement: state.placement,
-          bounds: applyBounds,
-        );
-        if (next != state.placement) {
-          state.placement = next;
-          changed = true;
-          changedIds.add(entry.id);
-        }
-      }
-
-      if (!changed) {
+      final Size? applyBounds = _lastLayoutBounds;
+      if (applyBounds == null) {
         return;
       }
 
-      setState(() {});
-      _commitPlacementUpdates(changedIds: changedIds);
+      _normalizePlacementsInBounds(bounds: applyBounds);
     });
+  }
+
+  void _normalizePlacementsInBounds({required Size bounds}) {
+    bool changed = false;
+    final List<String> changedIds = <String>[];
+    for (final DockableToolbarEntry entry in widget.toolbars) {
+      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
+      if (state == null) {
+        continue;
+      }
+      final DockableToolbarPlacement next = _normalizedPlacement(
+        id: entry.id,
+        entry: entry,
+        placement: state.placement,
+        bounds: bounds,
+      );
+      if (next != state.placement) {
+        state.placement = next;
+        changed = true;
+        changedIds.add(entry.id);
+      }
+    }
+
+    if (!changed) {
+      return;
+    }
+
+    setState(() {});
+    _commitPlacementUpdates(changedIds: changedIds);
   }
 
   DockableToolbarPlacement _normalizedPlacement({
@@ -680,7 +690,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // -------------------------------------------------------------------------
 
   bool _isDockable(String id) {
-    return _entryForId(id)?.dockable ?? false;
+    return widget.toolbars.withId(id)?.dockable ?? false;
   }
 
   List<DropTarget> _allDropTargets({required Size bounds}) {
@@ -863,7 +873,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     bool emittedPlacement = false;
     for (final String id in changedIds) {
       final ToolbarState? state = _toolbarStore.stateFor(id);
-      final DockableToolbarEntry? entry = _entryForId(id);
+      final DockableToolbarEntry? entry = widget.toolbars.withId(id);
       if (state == null || entry == null) {
         continue;
       }
@@ -916,6 +926,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
     if (changed && mounted) {
       setState(() {});
+      _scheduleNormalization();
     }
     _emitDockedInsets();
   }
@@ -923,15 +934,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // -------------------------------------------------------------------------
   // Geometry helpers
   // -------------------------------------------------------------------------
-
-  DockableToolbarEntry? _entryForId(String id) {
-    for (final DockableToolbarEntry e in widget.toolbars) {
-      if (e.id == id) {
-        return e;
-      }
-    }
-    return null;
-  }
 
   Offset? _globalToLocal(Offset globalPosition) {
     try {
