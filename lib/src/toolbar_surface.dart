@@ -12,6 +12,7 @@ import 'toolbar_placement.dart';
 import 'toolbar_placement_coordinator.dart';
 import 'toolbar_state.dart';
 import 'toolbar_state_store.dart';
+import 'toolbar_surface_runtime_controller.dart';
 import 'toolbar_surface_stack_builder.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
@@ -87,9 +88,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   late final ToolbarDragController _dragController;
   late final ToolbarLayoutController _layoutController;
   late final ToolbarPlacementCoordinator _placementCoordinator;
-
-  bool _sizeSyncScheduled = false;
-  bool _normalizeScheduled = false;
+  late final ToolbarSurfaceRuntimeController _runtimeController;
 
   @override
   void initState() {
@@ -107,7 +106,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       applyWithBounds: (Size bounds) =>
           _applyControllerPlacements(bounds: bounds),
       onBoundsChanged: () {
-        _scheduleNormalization();
+        _runtimeController.scheduleNormalization();
         _controllerLifecycle.scheduleApply();
       },
     );
@@ -127,9 +126,29 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       dragSession: _dragSession,
       entries: () => widget.toolbars,
     );
+    _runtimeController = ToolbarSurfaceRuntimeController(
+      isMounted: () => mounted,
+      currentBounds: () => _controllerLifecycle.lastLayoutBounds,
+      entries: () => widget.toolbars,
+      stateFor: _toolbarStore.stateFor,
+      setState: setState,
+      normalizeInBounds: (Size bounds) =>
+          _placementCoordinator.normalizePlacementsInBounds(
+            bounds: bounds,
+            normalizePlacement: _normalizedPlacement,
+          ),
+      commitPlacementUpdates: (Iterable<String> changedIds) =>
+          _commitPlacementUpdates(changedIds: changedIds),
+      emitDockedInsets: () {
+        _placementCoordinator.emitDockedInsets(
+          canvasPadding: widget.canvasPadding,
+          onDockedInsetsChanged: widget.onDockedInsetsChanged,
+        );
+      },
+    );
     _controllerLifecycle.attach(widget.controller);
     _controllerLifecycle.scheduleApply();
-    _scheduleSizeSync();
+    _runtimeController.scheduleSizeSync();
   }
 
   @override
@@ -149,8 +168,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       _dragSession.clearIfDragging(id);
     }
 
-    _scheduleSizeSync();
-    _scheduleNormalization();
+    _runtimeController.scheduleSizeSync();
+    _runtimeController.scheduleNormalization();
     _controllerLifecycle.scheduleApply();
   }
 
@@ -186,7 +205,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           }
         }
         if (orientationChanged) {
-          _scheduleSizeSync();
+          _runtimeController.scheduleSizeSync();
         }
 
         // Compute drop targets for the active drag (only for dockable panels).
@@ -332,45 +351,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Bounds enforcement & anchor normalization
-  // -------------------------------------------------------------------------
-
-  void _scheduleNormalization() {
-    if (!mounted || _normalizeScheduled) {
-      return;
-    }
-    _normalizeScheduled = true;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _normalizeScheduled = false;
-      if (!mounted) {
-        return;
-      }
-      final Size? applyBounds = _controllerLifecycle.lastLayoutBounds;
-      if (applyBounds == null) {
-        return;
-      }
-
-      _normalizePlacementsInBounds(bounds: applyBounds);
-    });
-  }
-
-  void _normalizePlacementsInBounds({required Size bounds}) {
-    final List<String> changedIds = _placementCoordinator
-        .normalizePlacementsInBounds(
-          bounds: bounds,
-          normalizePlacement: _normalizedPlacement,
-        );
-
-    if (changedIds.isEmpty) {
-      return;
-    }
-
-    setState(() {});
-    _commitPlacementUpdates(changedIds: changedIds);
-  }
-
   DockableToolbarPlacement _normalizedPlacement({
     required String id,
     required DockableToolbarEntry entry,
@@ -392,55 +372,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     _placementCoordinator.commitPlacementUpdates(
       changedIds: changedIds,
       sizeSyncNeeded: sizeSyncNeeded,
-      scheduleSizeSync: _scheduleSizeSync,
-      canvasPadding: widget.canvasPadding,
-      onDockedInsetsChanged: widget.onDockedInsetsChanged,
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // Size sync
-  // -------------------------------------------------------------------------
-
-  void _scheduleSizeSync() {
-    if (!mounted || _sizeSyncScheduled) {
-      return;
-    }
-    _sizeSyncScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _sizeSyncScheduled = false;
-      if (!mounted) {
-        return;
-      }
-      _syncSizes();
-    });
-  }
-
-  void _syncSizes() {
-    bool changed = false;
-    for (final DockableToolbarEntry entry in widget.toolbars) {
-      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-      if (state == null) {
-        continue;
-      }
-      try {
-        final BuildContext? ctx = state.key.currentContext;
-        if (ctx is Element && ctx.mounted) {
-          final RenderBox? box = ctx.findRenderObject() as RenderBox?;
-          if (box != null && box.attached && box.size != state.size) {
-            state.size = box.size;
-            changed = true;
-          }
-        }
-      } catch (_) {
-        // The keyed element can be inactive during transient rebuilds.
-      }
-    }
-    if (changed && mounted) {
-      setState(() {});
-      _scheduleNormalization();
-    }
-    _placementCoordinator.emitDockedInsets(
+      scheduleSizeSync: _runtimeController.scheduleSizeSync,
       canvasPadding: widget.canvasPadding,
       onDockedInsetsChanged: widget.onDockedInsetsChanged,
     );
