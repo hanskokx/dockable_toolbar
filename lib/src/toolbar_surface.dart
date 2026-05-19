@@ -4,6 +4,7 @@ import 'drop_target.dart';
 import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
 import 'toolbar_controller.dart';
+import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
 import 'toolbar_geometry.dart';
 import 'toolbar_placement.dart';
@@ -78,12 +79,8 @@ class DockableToolbarSurface extends StatefulWidget {
 
 class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
+  final ToolbarDragSession _dragSession = ToolbarDragSession();
 
-  String? _draggingId;
-  Offset? _dragPanelOffset;
-  Offset? _dragPointerOffset;
-  Offset? _dragPointerToPanelDelta;
-  DropTarget? _hoveredDropTarget;
   EdgeInsets? _lastEmittedDockedInsets;
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
@@ -113,13 +110,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       newEntries: widget.toolbars,
     );
     for (final String id in removedIds) {
-      if (_draggingId == id) {
-        _draggingId = null;
-        _dragPanelOffset = null;
-        _dragPointerOffset = null;
-        _dragPointerToPanelDelta = null;
-        _hoveredDropTarget = null;
-      }
+      _dragSession.clearIfDragging(id);
     }
 
     _scheduleSizeSync();
@@ -169,7 +160,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
         // Compute drop targets for the active drag (only for dockable panels).
         final List<DropTarget> activeDropTargets =
-            _draggingId != null && _isDockable(_draggingId!)
+            _dragSession.draggingId != null &&
+                _isDockable(_dragSession.draggingId!)
             ? _visibleDropTargets(bounds: bounds)
             : const <DropTarget>[];
 
@@ -195,7 +187,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         );
 
         // One positioned frame per toolbar.
-        final bool dragActive = _draggingId != null;
+        final bool dragActive = _dragSession.isActive;
         for (final DockableToolbarEntry entry in widget.toolbars) {
           final ToolbarState? state = _toolbarStore.stateFor(entry.id);
           if (state == null) {
@@ -207,7 +199,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
             entry: entry,
           );
           final bool isDocked =
-              state.placement.isDocked && _draggingId != entry.id;
+              state.placement.isDocked && !_dragSession.isDragging(entry.id);
 
           stackChildren.add(
             Positioned(
@@ -302,12 +294,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     bool sizeSyncNeeded = false;
 
     setState(() {
-      if (_draggingId != null) {
-        _draggingId = null;
-        _dragPanelOffset = null;
-        _dragPointerOffset = null;
-        _dragPointerToPanelDelta = null;
-        _hoveredDropTarget = null;
+      if (_dragSession.isActive) {
+        _dragSession.clear();
       }
 
       for (final MapEntry<String, DockableToolbarPlacement> request
@@ -379,9 +367,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required DockableToolbarEntry entry,
   }) {
     // Preview the dock-edge orientation while the user is hovering a target.
-    if (_draggingId == id && entry.dockable && _hoveredDropTarget != null) {
+    if (_dragSession.isDragging(id) &&
+        entry.dockable &&
+        _dragSession.hoveredDropTarget != null) {
       return DockableToolbarGeometry.orientationForEdge(
-        _hoveredDropTarget!.edge,
+        _dragSession.hoveredDropTarget!.edge,
       );
     }
     return _toolbarStore.stateFor(id)?.placement.orientation ??
@@ -417,7 +407,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required Size bounds,
     required DragStartDetails details,
   }) {
-    if (_draggingId != null) {
+    if (_dragSession.isActive) {
       return;
     }
     final ToolbarState? state = _toolbarStore.stateFor(id);
@@ -428,13 +418,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     final Offset? pointerOffset = _globalToLocal(details.globalPosition);
 
     setState(() {
-      _draggingId = id;
-      _dragPanelOffset = startTopLeft;
-      _dragPointerOffset = pointerOffset;
-      _dragPointerToPanelDelta = pointerOffset == null
-          ? null
-          : (pointerOffset - startTopLeft);
-      _hoveredDropTarget = null;
+      _dragSession.begin(
+        id: id,
+        startTopLeft: startTopLeft,
+        pointerOffset: pointerOffset,
+      );
       if (state.placement.isDocked) {
         state.placement = state.placement.copyWith(
           clearDock: true,
@@ -451,10 +439,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   void _updateDrag({required DragUpdateDetails details, required Size bounds}) {
-    if (_draggingId == null) {
+    final String? draggingId = _dragSession.draggingId;
+    if (draggingId == null) {
       return;
     }
-    final ToolbarState? state = _toolbarStore.stateFor(_draggingId!);
+    final ToolbarState? state = _toolbarStore.stateFor(draggingId);
     if (state == null) {
       return;
     }
@@ -464,9 +453,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       return;
     }
 
-    final Offset desired = _dragPointerToPanelDelta == null
+    final Offset desired = _dragSession.pointerToPanelDelta == null
         ? pointerOffset
-        : (pointerOffset - _dragPointerToPanelDelta!);
+        : (pointerOffset - _dragSession.pointerToPanelDelta!);
     final Offset clamped = DockableToolbarGeometry.clampOffset(
       desired: desired,
       bounds: bounds,
@@ -474,7 +463,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       padding: widget.canvasPadding,
     );
 
-    final DropTarget? hovered = _isDockable(_draggingId!)
+    final DropTarget? hovered = _isDockable(draggingId)
         ? _nearestVisibleDropTarget(
             pointerOffset: pointerOffset,
             bounds: bounds,
@@ -482,9 +471,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         : null;
 
     setState(() {
-      _dragPointerOffset = pointerOffset;
-      _hoveredDropTarget = hovered;
-      _dragPanelOffset = clamped;
+      _dragSession.update(
+        pointerOffset: pointerOffset,
+        panelOffset: clamped,
+        hoveredDropTarget: hovered,
+      );
       state.placement = state.placement.copyWith(
         clearDock: true,
         offset: clamped,
@@ -499,18 +490,20 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   void _endDrag({required Size bounds}) {
-    if (_draggingId == null) {
+    final String? draggingId = _dragSession.draggingId;
+    if (draggingId == null) {
       return;
     }
-    final String id = _draggingId!;
+    final String id = draggingId;
     final ToolbarState? state = _toolbarStore.stateFor(id);
     if (state == null) {
-      _draggingId = null;
+      _dragSession.clear();
       return;
     }
     final DockableToolbarEntry? entry = _entryForId(id);
 
-    final Offset currentOffset = _dragPanelOffset ?? state.placement.offset;
+    final Offset currentOffset =
+        _dragSession.panelOffset ?? state.placement.offset;
     final Rect panelRect = Rect.fromLTWH(
       currentOffset.dx,
       currentOffset.dy,
@@ -544,11 +537,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           ),
         );
       }
-      _draggingId = null;
-      _dragPanelOffset = null;
-      _dragPointerOffset = null;
-      _dragPointerToPanelDelta = null;
-      _hoveredDropTarget = null;
+      _dragSession.clear();
     });
 
     if (entry != null) {
@@ -567,8 +556,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       return Offset.zero;
     }
 
-    if (_draggingId == id && _dragPanelOffset != null) {
-      return _dragPanelOffset!;
+    if (_dragSession.isDragging(id) && _dragSession.panelOffset != null) {
+      return _dragSession.panelOffset!;
     }
 
     final DockableToolbarPlacement placement = state.placement;
@@ -722,11 +711,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   List<DropTarget> _visibleDropTargets({required Size bounds}) {
-    if (_draggingId == null || _dragPointerOffset == null) {
+    if (_dragSession.draggingId == null || _dragSession.pointerOffset == null) {
       return const <DropTarget>[];
     }
     return _visibleDropTargetsForPointer(
-      pointerOffset: _dragPointerOffset,
+      pointerOffset: _dragSession.pointerOffset,
       bounds: bounds,
     );
   }
@@ -845,7 +834,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           continue;
         }
         final bool isDocked =
-            state.placement.dockEdge == edge && _draggingId != entry.id;
+            state.placement.dockEdge == edge &&
+            !_dragSession.isDragging(entry.id);
         if (!isDocked) {
           continue;
         }
