@@ -1,20 +1,20 @@
-import 'package:flutter/material.dart';
-
-import 'package:dockable_toolbar/src/drag/drop_target.dart';
 import 'package:dockable_toolbar/src/controllers/toolbar_command_controller.dart';
 import 'package:dockable_toolbar/src/controllers/toolbar_controller.dart';
 import 'package:dockable_toolbar/src/controllers/toolbar_controller_lifecycle.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_controller_state.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_interaction_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_layout_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_placement_coordinator.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_surface_runtime_controller.dart';
+import 'package:dockable_toolbar/src/drag/drop_target.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_controller.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
 import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_interaction_controller.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_layout_controller.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_placement_coordinator.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_surface_runtime_controller.dart';
 import 'package:dockable_toolbar/src/surface/toolbar_surface_stack_builder.dart';
+import 'package:flutter/material.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
 ///
@@ -103,8 +103,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
     _controllerLifecycle = ToolbarControllerLifecycle(
       isMounted: () => mounted,
-      hasPendingCommands: () =>
-          widget.controller?.hasPendingPlacements ?? false,
+      hasPendingCommands: () => widget.controller == null
+          ? false
+          : ToolbarControllerState.hasPendingPlacementUpdates(
+              widget.controller!,
+            ),
       applyWithBounds: (Size bounds) =>
           _applyControllerPlacements(bounds: bounds),
       onBoundsChanged: () {
@@ -251,8 +254,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   void _applyControllerPlacements({required Size bounds}) {
     final Map<String, DockableToolbarPlacement> requestedPlacements =
-        widget.controller?.takePendingPlacements() ??
-        <String, DockableToolbarPlacement>{};
+        widget.controller == null
+        ? <String, DockableToolbarPlacement>{}
+        : ToolbarControllerState.takePendingPlacementUpdates(
+            widget.controller!,
+          );
     if (requestedPlacements.isEmpty) {
       return;
     }
