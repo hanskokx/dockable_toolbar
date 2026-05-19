@@ -166,7 +166,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         final Size bounds = constraints.biggest;
         _controllerLifecycle.handleLayoutBoundsChanged(bounds);
 
-        // TODO: Move to didChangeDependencies
         // Check whether any orientation changed since the last build and
         // reschedule a size sync if so.
         bool orientationChanged = false;
