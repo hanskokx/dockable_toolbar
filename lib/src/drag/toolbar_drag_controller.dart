@@ -1,11 +1,11 @@
-import 'package:flutter/widgets.dart';
-
+import 'package:collection/collection.dart';
 import 'package:dockable_toolbar/src/drag/drop_target.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
-import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/layout/toolbar_geometry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
+import 'package:flutter/widgets.dart';
 
 /// Internal controller for drag gesture state transitions.
 class ToolbarDragController {
@@ -161,7 +161,12 @@ class ToolbarDragController {
     }
     _dragSession.clear();
 
-    return _entries().withId(id) == null ? const <String>[] : <String>[id];
+    return _entries().firstWhereOrNull(
+              (DockableToolbarEntry entry) => entry.id == id,
+            ) ==
+            null
+        ? const <String>[]
+        : <String>[id];
   }
 
   DropTarget? _dropTargetUnderPanelRect({

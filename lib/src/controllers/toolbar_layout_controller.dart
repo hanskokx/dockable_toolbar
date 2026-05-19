@@ -1,13 +1,13 @@
-import 'package:flutter/widgets.dart';
-
+import 'package:collection/collection.dart';
 import 'package:dockable_toolbar/src/drag/drop_target.dart';
-import 'package:dockable_toolbar/src/models/floating_panel_anchor.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
-import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/layout/toolbar_geometry.dart';
+import 'package:dockable_toolbar/src/models/floating_panel_anchor.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
+import 'package:flutter/widgets.dart';
 
 /// Internal controller for layout and drop-target calculations.
 class ToolbarLayoutController {
@@ -42,7 +42,10 @@ class ToolbarLayoutController {
   }
 
   bool isDockable(String id) {
-    return _entries().withId(id)?.dockable ?? false;
+    return _entries()
+            .firstWhereOrNull((DockableToolbarEntry entry) => entry.id == id)
+            ?.dockable ??
+        false;
   }
 
   Offset resolvedTopLeft({required String id, required Size bounds}) {

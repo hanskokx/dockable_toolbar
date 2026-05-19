@@ -1,6 +1,5 @@
-import 'package:flutter/foundation.dart';
-
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:flutter/foundation.dart';
 
 /// Imperative controller for a [DockableToolbarSurface].
 ///
@@ -24,8 +23,16 @@ class DockableToolbarController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Internal surface handshake used to determine when queued commands exist.
+  ///
+  /// This is not part of the supported host API.
+  @internal
   bool get hasPendingPlacements => _pendingPlacements.isNotEmpty;
 
+  /// Internal surface handshake used to drain queued placement commands.
+  ///
+  /// This is not part of the supported host API.
+  @internal
   Map<String, DockableToolbarPlacement> takePendingPlacements() {
     if (_pendingPlacements.isEmpty) {
       return <String, DockableToolbarPlacement>{};

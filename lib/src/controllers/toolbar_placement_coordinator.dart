@@ -1,10 +1,10 @@
-import 'package:flutter/widgets.dart';
-
+import 'package:collection/collection.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
 import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
+import 'package:flutter/widgets.dart';
 
 /// Internal coordinator for placement normalization and commit side effects.
 class ToolbarPlacementCoordinator {
@@ -67,7 +67,9 @@ class ToolbarPlacementCoordinator {
     bool emittedPlacement = false;
     for (final String id in changedIds) {
       final ToolbarState? state = _toolbarStore.stateFor(id);
-      final DockableToolbarEntry? entry = _entries().withId(id);
+      final DockableToolbarEntry? entry = _entries().firstWhereOrNull(
+        (DockableToolbarEntry toolbarEntry) => toolbarEntry.id == id,
+      );
       if (state == null || entry == null) {
         continue;
       }

@@ -1,7 +1,5 @@
-import 'package:collection/collection.dart';
-import 'package:flutter/widgets.dart';
-
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:flutter/widgets.dart';
 
 /// Descriptor for a single toolbar managed by [DockableToolbarSurface].
 ///
@@ -62,10 +60,4 @@ class DockableToolbarEntry {
 
   /// Tooltip shown on the orientation toggle button.
   final String orientationToggleTooltip;
-}
-
-extension GetEntry on List<DockableToolbarEntry> {
-  DockableToolbarEntry? withId(String id) {
-    return firstWhereOrNull((DockableToolbarEntry e) => e.id == id);
-  }
 }

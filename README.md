@@ -138,6 +138,19 @@ class _ToolbarHostState extends State<ToolbarHost> {
 - `DockableToolbarDockEdge`
   - `left`, `right`, `top`, or `bottom`.
 
+## Public API Guarantees
+
+The supported package contract is intentionally small:
+
+- Hosts implement panel UI with `DockableToolbarEntry.builder`.
+- Hosts provide one `DockableToolbarController` to a `DockableToolbarSurface`
+  when imperative moves are needed.
+- Hosts persist and restore `DockableToolbarPlacement` as layout state.
+
+All drag lifecycle handling, docking target resolution, runtime size sync, and
+state reconciliation are internal implementation details and may change between
+releases without direct replacement APIs.
+
 ## Behavior Notes
 
 - Drop targets are shown only while dragging a dockable toolbar.

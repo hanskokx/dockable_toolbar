@@ -1,11 +1,11 @@
-import 'package:flutter/widgets.dart';
-
+import 'package:collection/collection.dart';
 import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
-import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/layout/toolbar_geometry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
+import 'package:flutter/widgets.dart';
 
 class ToolbarCommandApplyResult {
   const ToolbarCommandApplyResult({
@@ -62,7 +62,9 @@ class ToolbarCommandController {
     for (final MapEntry<String, DockableToolbarPlacement> request
         in requestedPlacements.entries) {
       final ToolbarState? state = _toolbarStore.stateFor(request.key);
-      final DockableToolbarEntry? entry = _entries().withId(request.key);
+      final DockableToolbarEntry? entry = _entries().firstWhereOrNull(
+        (DockableToolbarEntry toolbarEntry) => toolbarEntry.id == request.key,
+      );
       if (state == null || entry == null) {
         continue;
       }
