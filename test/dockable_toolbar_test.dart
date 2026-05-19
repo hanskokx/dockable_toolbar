@@ -10,6 +10,8 @@ Widget _harness({
   required List<DockableToolbarEntry> toolbars,
   double width = 720,
   double height = 420,
+  DockableToolbarController? controller,
+  ValueChanged<EdgeInsets>? onDockedInsetsChanged,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -18,7 +20,13 @@ Widget _harness({
         height: height,
         child: Stack(
           children: <Widget>[
-            Positioned.fill(child: DockableToolbarSurface(toolbars: toolbars)),
+            Positioned.fill(
+              child: DockableToolbarSurface(
+                toolbars: toolbars,
+                controller: controller,
+                onDockedInsetsChanged: onDockedInsetsChanged,
+              ),
+            ),
           ],
         ),
       ),
@@ -468,5 +476,144 @@ void main() {
     expect(xAt500, lessThanOrEqualTo(500 - 8));
     expect(xAt800, greaterThanOrEqualTo(8));
     expect(xAt800, lessThanOrEqualTo(800 - 8));
+  });
+
+  testWidgets('mounted toolbar ignores later initialPlacement changes', (
+    WidgetTester tester,
+  ) async {
+    DockableToolbarPlacement placement = const DockableToolbarPlacement(
+      offset: Offset(40, 40),
+      orientation: DockableToolbarOrientation.horizontal,
+    );
+    late StateSetter setStateRef;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              setStateRef = setState;
+              return SizedBox(
+                width: 720,
+                height: 420,
+                child: Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      child: DockableToolbarSurface(
+                        toolbars: <DockableToolbarEntry>[
+                          _simpleEntry(placement: placement),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder handle = find.byKey(
+      const ValueKey<String>('dockable_toolbar_handle_toolbar'),
+    );
+    expect(tester.getTopLeft(handle).dx, closeTo(40, 2));
+
+    setStateRef(() {
+      placement = const DockableToolbarPlacement(
+        offset: Offset(300, 180),
+        orientation: DockableToolbarOrientation.horizontal,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(handle).dx, closeTo(40, 2));
+    expect(tester.getTopLeft(handle).dy, closeTo(40, 2));
+  });
+
+  testWidgets('controller can move mounted toolbar and emit placement change', (
+    WidgetTester tester,
+  ) async {
+    final DockableToolbarController controller = DockableToolbarController();
+    DockableToolbarPlacement? lastPlacement;
+
+    await tester.pumpWidget(
+      _harness(
+        controller: controller,
+        toolbars: <DockableToolbarEntry>[
+          _simpleEntry(
+            onPlacementChanged: (DockableToolbarPlacement placement) {
+              lastPlacement = placement;
+            },
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.setPlacement(
+      id: 'toolbar',
+      placement: const DockableToolbarPlacement(
+        offset: Offset(240, 160),
+        orientation: DockableToolbarOrientation.horizontal,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final Offset handlePos = tester.getTopLeft(
+      find.byKey(const ValueKey<String>('dockable_toolbar_handle_toolbar')),
+    );
+    expect(handlePos.dx, closeTo(240, 2));
+    expect(handlePos.dy, closeTo(160, 2));
+    expect(lastPlacement, isNotNull);
+    expect(lastPlacement!.offset.dx, closeTo(240, 0.5));
+    expect(lastPlacement!.offset.dy, closeTo(160, 0.5));
+  });
+
+  testWidgets('controller can dock mounted toolbar and recompute insets', (
+    WidgetTester tester,
+  ) async {
+    final DockableToolbarController controller = DockableToolbarController();
+    EdgeInsets? reportedInsets;
+
+    await tester.pumpWidget(
+      _harness(
+        controller: controller,
+        onDockedInsetsChanged: (EdgeInsets insets) {
+          reportedInsets = insets;
+        },
+        toolbars: <DockableToolbarEntry>[
+          _simpleEntry(
+            id: 'tools',
+            placement: const DockableToolbarPlacement(
+              offset: Offset(16, 16),
+              orientation: DockableToolbarOrientation.horizontal,
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.setPlacement(
+      id: 'tools',
+      placement: const DockableToolbarPlacement(
+        offset: Offset.zero,
+        orientation: DockableToolbarOrientation.horizontal,
+        dockEdge: DockableToolbarDockEdge.left,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(reportedInsets, isNotNull);
+    expect(reportedInsets!.left, greaterThan(0));
+    final Offset handlePos = tester.getTopLeft(
+      find.byKey(const ValueKey<String>('dockable_toolbar_handle_tools')),
+    );
+    expect(handlePos.dx, closeTo(8, 2));
+    expect(handlePos.dy, closeTo(8, 2));
   });
 }

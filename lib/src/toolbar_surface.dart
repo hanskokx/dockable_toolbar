@@ -1,11 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'drop_target.dart';
 import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
+import 'toolbar_controller.dart';
 import 'toolbar_entry.dart';
+import 'toolbar_geometry.dart';
 import 'toolbar_placement.dart';
 import 'toolbar_state.dart';
 import 'ui/dockable_frame.dart';
@@ -23,6 +23,10 @@ import 'ui/dockable_frame.dart';
 ///
 /// Drop targets for docking are shown only when at least one
 /// [DockableToolbarEntry.dockable] toolbar is actively being dragged.
+///
+/// An optional [controller] can reposition an already-mounted toolbar by id
+/// without changing the toolbar list. This is useful for restoring a saved
+/// layout after first mount or responding to other host-side commands.
 ///
 /// ```dart
 /// Positioned.fill(
@@ -42,6 +46,7 @@ class DockableToolbarSurface extends StatefulWidget {
     super.key,
     required this.toolbars,
     this.canvasPadding = const EdgeInsets.all(8),
+    this.controller,
     this.onDockedInsetsChanged,
   });
 
@@ -52,6 +57,9 @@ class DockableToolbarSurface extends StatefulWidget {
 
   /// Padding inset from the surface edges within which toolbars are clamped.
   final EdgeInsets canvasPadding;
+
+  /// Optional imperative controller for updating live toolbar placement.
+  final DockableToolbarController? controller;
 
   /// Called whenever the aggregate insets required for docked toolbars change.
   ///
@@ -78,12 +86,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   EdgeInsets? _lastEmittedDockedInsets;
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
+  bool _controllerApplyScheduled = false;
   Size? _pendingNormalizeBounds;
+  Size? _lastLayoutBounds;
 
   // Per-toolbar orientation-sync guards so we only reschedule when needed.
   final Map<String, DockableToolbarOrientation> _lastKnownOrientation = {};
-
-  static const double _dockTargetThickness = 52;
 
   @override
   void initState() {
@@ -93,12 +101,18 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         initialPlacement: entry.initialPlacement,
       );
     }
+    _attachController();
     _scheduleSizeSync();
   }
 
   @override
   void didUpdateWidget(covariant DockableToolbarSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.controller != widget.controller) {
+      _detachController(oldWidget.controller);
+      _attachController();
+    }
 
     final Set<String> oldIds = oldWidget.toolbars
         .map((DockableToolbarEntry e) => e.id)
@@ -130,10 +144,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
 
     _scheduleSizeSync();
+    _scheduleControllerApply();
   }
 
   @override
   void dispose() {
+    _detachController(widget.controller);
     super.dispose();
   }
 
@@ -146,6 +162,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size bounds = constraints.biggest;
+        _lastLayoutBounds = bounds;
 
         // TODO: Side-effects
         _ensurePlacementsInBounds(bounds: bounds);
@@ -253,6 +270,129 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   // -------------------------------------------------------------------------
+  // Controller
+  // -------------------------------------------------------------------------
+
+  void _attachController() {
+    widget.controller?.addListener(_handleControllerChanged);
+    _scheduleControllerApply();
+  }
+
+  void _detachController(DockableToolbarController? controller) {
+    controller?.removeListener(_handleControllerChanged);
+  }
+
+  void _handleControllerChanged() {
+    final Size? bounds = _lastLayoutBounds;
+    if (bounds != null) {
+      _applyControllerPlacements(bounds: bounds);
+      return;
+    }
+    _scheduleControllerApply();
+  }
+
+  void _scheduleControllerApply() {
+    if (!mounted || _controllerApplyScheduled) {
+      return;
+    }
+    _controllerApplyScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controllerApplyScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      final Size? bounds = _lastLayoutBounds;
+      if (bounds == null) {
+        if (widget.controller?.hasPendingPlacements ?? false) {
+          _scheduleControllerApply();
+        }
+        return;
+      }
+      _applyControllerPlacements(bounds: bounds);
+    });
+  }
+
+  void _applyControllerPlacements({required Size bounds}) {
+    final Map<String, DockableToolbarPlacement> requestedPlacements =
+        widget.controller?.takePendingPlacements() ??
+        <String, DockableToolbarPlacement>{};
+    if (requestedPlacements.isEmpty) {
+      return;
+    }
+
+    final List<String> changedIds = <String>[];
+    bool sizeSyncNeeded = false;
+
+    setState(() {
+      if (_draggingId != null) {
+        _draggingId = null;
+        _dragPanelOffset = null;
+        _dragPointerOffset = null;
+        _dragPointerToPanelDelta = null;
+        _hoveredDropTarget = null;
+      }
+
+      for (final MapEntry<String, DockableToolbarPlacement> request
+          in requestedPlacements.entries) {
+        final ToolbarState? state = _states[request.key];
+        final DockableToolbarEntry? entry = _entryForId(request.key);
+        if (state == null || entry == null) {
+          continue;
+        }
+
+        final DockableToolbarPlacement previous = state.placement;
+        if (request.value.isDocked) {
+          state.floatingAnchor = null;
+        } else {
+          state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
+            offset: request.value.offset,
+            panelSize: state.size,
+            bounds: bounds,
+            padding: widget.canvasPadding,
+          );
+        }
+
+        final DockableToolbarPlacement normalized = _normalizedPlacement(
+          id: request.key,
+          entry: entry,
+          placement: request.value,
+          bounds: bounds,
+        );
+        if (normalized == previous) {
+          continue;
+        }
+
+        state.placement = normalized;
+        if (normalized.isDocked) {
+          state.floatingAnchor = null;
+        }
+        changedIds.add(request.key);
+        if (normalized.orientation != previous.orientation ||
+            normalized.isDocked != previous.isDocked) {
+          sizeSyncNeeded = true;
+        }
+      }
+    });
+
+    if (sizeSyncNeeded) {
+      _scheduleSizeSync();
+    }
+    if (changedIds.isEmpty) {
+      return;
+    }
+
+    for (final String id in changedIds) {
+      final ToolbarState? state = _states[id];
+      final DockableToolbarEntry? entry = _entryForId(id);
+      if (state == null || entry == null) {
+        continue;
+      }
+      entry.onPlacementChanged?.call(state.placement);
+    }
+    _emitDockedInsets();
+  }
+
+  // -------------------------------------------------------------------------
   // Orientation
   // -------------------------------------------------------------------------
 
@@ -262,7 +402,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }) {
     // Preview the dock-edge orientation while the user is hovering a target.
     if (_draggingId == id && entry.dockable && _hoveredDropTarget != null) {
-      return _orientationForEdge(_hoveredDropTarget!.edge);
+      return DockableToolbarGeometry.orientationForEdge(
+        _hoveredDropTarget!.edge,
+      );
     }
     return _states[id]?.placement.orientation ??
         entry.initialPlacement.orientation;
@@ -320,7 +462,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           clearDock: true,
           offset: startTopLeft,
         );
-        state.floatingAnchor = _anchorFromOffset(
+        state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
           offset: startTopLeft,
           panelSize: state.size,
           bounds: bounds,
@@ -347,10 +489,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     final Offset desired = _dragPointerToPanelDelta == null
         ? pointerOffset
         : (pointerOffset - _dragPointerToPanelDelta!);
-    final Offset clamped = _clampOffset(
+    final Offset clamped = DockableToolbarGeometry.clampOffset(
       desired: desired,
       bounds: bounds,
-      paletteSize: state.size,
+      panelSize: state.size,
       padding: widget.canvasPadding,
     );
 
@@ -369,7 +511,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         clearDock: true,
         offset: clamped,
       );
-      state.floatingAnchor = _anchorFromOffset(
+      state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
         offset: clamped,
         panelSize: state.size,
         bounds: bounds,
@@ -410,16 +552,16 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         state.placement = state.placement.copyWith(
           dockEdge: target.edge,
           dockLane: 0,
-          orientation: _orientationForEdge(target.edge),
+          orientation: DockableToolbarGeometry.orientationForEdge(target.edge),
         );
         state.floatingAnchor = null;
       } else {
         state.placement = state.placement.copyWith(
           clearDock: true,
-          offset: _clampOffset(
+          offset: DockableToolbarGeometry.clampOffset(
             desired: currentOffset,
             bounds: bounds,
-            paletteSize: state.size,
+            panelSize: state.size,
             padding: widget.canvasPadding,
           ),
         );
@@ -455,10 +597,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     final Size panelSize = state.size;
 
     if (!placement.isDocked) {
-      return _clampOffset(
+      return DockableToolbarGeometry.clampOffset(
         desired: placement.offset,
         bounds: bounds,
-        paletteSize: panelSize,
+        panelSize: panelSize,
         padding: widget.canvasPadding,
       );
     }
@@ -483,10 +625,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       ),
     };
 
-    return _clampOffset(
+    return DockableToolbarGeometry.clampOffset(
       desired: dockedOffset,
       bounds: bounds,
-      paletteSize: panelSize,
+      panelSize: panelSize,
       padding: widget.canvasPadding,
     );
   }
@@ -551,9 +693,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
     if (placement.isDocked) {
       // Ensure orientation matches the docked edge.
-      final DockableToolbarOrientation edgeOrientation = _orientationForEdge(
-        placement.dockEdge!,
-      );
+      final DockableToolbarOrientation edgeOrientation =
+          DockableToolbarGeometry.orientationForEdge(placement.dockEdge!);
       return placement.copyWith(orientation: edgeOrientation, dockLane: 0);
     }
 
@@ -562,7 +703,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     final ToolbarState state = _states[id]!;
     FloatingPanelAnchor anchor =
         state.floatingAnchor ??
-        _anchorFromOffset(
+        DockableToolbarGeometry.anchorFromOffset(
           offset: placement.offset,
           panelSize: state.size,
           bounds: bounds,
@@ -570,7 +711,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         );
     state.floatingAnchor ??= anchor;
 
-    final Offset anchoredOffset = _offsetFromAnchor(
+    final Offset anchoredOffset = DockableToolbarGeometry.offsetFromAnchor(
       anchor: anchor,
       panelSize: state.size,
       bounds: bounds,
@@ -592,7 +733,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         .map(
           (DockableToolbarDockEdge edge) => DropTarget(
             edge: edge,
-            rect: _dropRectForEdge(
+            rect: DockableToolbarGeometry.dropRectForEdge(
               bounds: bounds,
               edge: edge,
               padding: widget.canvasPadding,
@@ -627,7 +768,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     final Map<DockableToolbarDockEdge, double> distances =
         <DockableToolbarDockEdge, double>{};
     for (final DropTarget target in all) {
-      distances[target.edge] = _distanceToRect(pointerOffset, target.rect);
+      distances[target.edge] = DockableToolbarGeometry.distanceToRect(
+        pointerOffset,
+        target.rect,
+      );
     }
 
     final double minDistance = distances.values.reduce(
@@ -666,7 +810,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     DropTarget? best;
     double bestDist = double.infinity;
     for (final DropTarget t in visible) {
-      final double d = _distanceToRect(pointerOffset, t.rect);
+      final double d = DockableToolbarGeometry.distanceToRect(
+        pointerOffset,
+        t.rect,
+      );
       if (d < bestDist) {
         bestDist = d;
         best = t;
@@ -835,144 +982,5 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     } catch (_) {
       return null;
     }
-  }
-
-  static DockableToolbarOrientation _orientationForEdge(
-    DockableToolbarDockEdge edge,
-  ) {
-    return switch (edge) {
-      DockableToolbarDockEdge.left ||
-      DockableToolbarDockEdge.right => DockableToolbarOrientation.vertical,
-      DockableToolbarDockEdge.top ||
-      DockableToolbarDockEdge.bottom => DockableToolbarOrientation.horizontal,
-    };
-  }
-
-  static FloatingPanelAnchor _anchorFromOffset({
-    required Offset offset,
-    required Size panelSize,
-    required Size bounds,
-    required EdgeInsets padding,
-  }) {
-    final double leftDist = (offset.dx - padding.left).clamp(
-      0,
-      double.infinity,
-    );
-    final double rightDist =
-        (bounds.width - padding.right - (offset.dx + panelSize.width)).clamp(
-          0,
-          double.infinity,
-        );
-    final bool fromRight = rightDist < leftDist;
-
-    final double topDist = (offset.dy - padding.top).clamp(0, double.infinity);
-    final double bottomDist =
-        (bounds.height - padding.bottom - (offset.dy + panelSize.height)).clamp(
-          0,
-          double.infinity,
-        );
-    final bool fromBottom = bottomDist < topDist;
-
-    return FloatingPanelAnchor(
-      horizontal: FloatingAxisAnchor(
-        fromEnd: fromRight,
-        distance: fromRight ? rightDist : leftDist,
-      ),
-      vertical: FloatingAxisAnchor(
-        fromEnd: fromBottom,
-        distance: fromBottom ? bottomDist : topDist,
-      ),
-    );
-  }
-
-  static Offset _offsetFromAnchor({
-    required FloatingPanelAnchor anchor,
-    required Size panelSize,
-    required Size bounds,
-    required EdgeInsets padding,
-  }) {
-    final double rawX = anchor.horizontal.fromEnd
-        ? bounds.width -
-              padding.right -
-              panelSize.width -
-              anchor.horizontal.distance
-        : padding.left + anchor.horizontal.distance;
-    final double rawY = anchor.vertical.fromEnd
-        ? bounds.height -
-              padding.bottom -
-              panelSize.height -
-              anchor.vertical.distance
-        : padding.top + anchor.vertical.distance;
-
-    return _clampOffset(
-      desired: Offset(rawX, rawY),
-      bounds: bounds,
-      paletteSize: panelSize,
-      padding: padding,
-    );
-  }
-
-  static Offset _clampOffset({
-    required Offset desired,
-    required Size bounds,
-    required Size paletteSize,
-    required EdgeInsets padding,
-  }) {
-    final double minX = padding.left;
-    final double minY = padding.top;
-    final double maxX =
-        bounds.width -
-        padding.right -
-        (paletteSize.width == 0 ? 1 : paletteSize.width);
-    final double maxY =
-        bounds.height -
-        padding.bottom -
-        (paletteSize.height == 0 ? 1 : paletteSize.height);
-    final double x = minX <= maxX ? desired.dx.clamp(minX, maxX) : minX;
-    final double y = minY <= maxY ? desired.dy.clamp(minY, maxY) : minY;
-    return Offset(x, y);
-  }
-
-  static Rect _dropRectForEdge({
-    required Size bounds,
-    required DockableToolbarDockEdge edge,
-    required EdgeInsets padding,
-  }) {
-    return switch (edge) {
-      DockableToolbarDockEdge.left => Rect.fromLTWH(
-        padding.left,
-        padding.top,
-        _dockTargetThickness,
-        bounds.height - padding.top - padding.bottom,
-      ),
-      DockableToolbarDockEdge.right => Rect.fromLTWH(
-        bounds.width - padding.right - _dockTargetThickness,
-        padding.top,
-        _dockTargetThickness,
-        bounds.height - padding.top - padding.bottom,
-      ),
-      DockableToolbarDockEdge.top => Rect.fromLTWH(
-        padding.left,
-        padding.top,
-        bounds.width - padding.left - padding.right,
-        _dockTargetThickness,
-      ),
-      DockableToolbarDockEdge.bottom => Rect.fromLTWH(
-        padding.left,
-        bounds.height - padding.bottom - _dockTargetThickness,
-        bounds.width - padding.left - padding.right,
-        _dockTargetThickness,
-      ),
-    };
-  }
-
-  static double _distanceToRect(Offset point, Rect rect) {
-    final double dx = point.dx < rect.left
-        ? rect.left - point.dx
-        : (point.dx > rect.right ? point.dx - rect.right : 0);
-    final double dy = point.dy < rect.top
-        ? rect.top - point.dy
-        : (point.dy > rect.bottom ? point.dy - rect.bottom : 0);
-    return math.sqrt(dx * dx + dy * dy);
   }
 }

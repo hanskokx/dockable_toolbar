@@ -6,6 +6,7 @@ and optionally edge-dockable toolbars.
 It provides:
 
 - `DockableToolbarSurface` to coordinate toolbar layout, dragging, and docking.
+- `DockableToolbarController` for imperative toolbar movement after mount.
 - `DockableToolbarEntry` descriptors so toolbars can be added/removed at
   runtime.
 - `DockableToolbarPlacement` value objects for persisting toolbar position and
@@ -20,6 +21,7 @@ It provides:
 - Automatic orientation alignment while docked.
 - Floating orientation toggle support per toolbar.
 - Surface-constrained dragging and resize-aware floating anchoring.
+- Optional controller-driven placement updates for mounted toolbars.
 - Docked insets callback (`onDockedInsetsChanged`) for host canvas/layout
   offsetting.
 - No-op behavior when no toolbars are provided.
@@ -51,6 +53,9 @@ class ToolbarHost extends StatefulWidget {
 }
 
 class _ToolbarHostState extends State<ToolbarHost> {
+  final DockableToolbarController toolbarController =
+      DockableToolbarController();
+
   DockableToolbarPlacement mainPlacement = const DockableToolbarPlacement(
     offset: Offset(16, 16),
     orientation: DockableToolbarOrientation.horizontal,
@@ -69,6 +74,7 @@ class _ToolbarHostState extends State<ToolbarHost> {
       children: <Widget>[
         Positioned.fill(
           child: DockableToolbarSurface(
+            controller: toolbarController,
             canvasPadding: const EdgeInsets.all(8),
             onDockedInsetsChanged: (EdgeInsets insets) {
               // Optional: offset your canvas/content using these insets.
@@ -112,8 +118,12 @@ class _ToolbarHostState extends State<ToolbarHost> {
 
 - `DockableToolbarSurface`
   - Root layout host for toolbars.
-  - Input: `toolbars`, optional `canvasPadding`, optional
+  - Input: `toolbars`, optional `controller`, optional `canvasPadding`, optional
     `onDockedInsetsChanged`.
+- `DockableToolbarController`
+  - Optional imperative API for updating the live placement of a mounted
+    toolbar by id.
+  - `setPlacement()` can move, dock, undock, or reorient an existing toolbar.
 - `DockableToolbarEntry`
   - One toolbar descriptor.
   - Required: `id`, `builder`.
@@ -134,6 +144,18 @@ class _ToolbarHostState extends State<ToolbarHost> {
 - Non-dockable toolbars always float, even if seeded with a docked placement.
 - If `toolbars` is empty, the surface renders as a no-op host.
 - Placement is preserved by `id` across list updates.
+- `initialPlacement` seeds only newly introduced ids.
+- `DockableToolbarController.setPlacement()` intentionally overrides the live
+  placement of an already-mounted toolbar.
+
+## Restoring Layouts
+
+Persist each toolbar's latest `DockableToolbarPlacement` from
+`onPlacementChanged`, then feed that value back into `initialPlacement` when a
+toolbar id is introduced again later.
+
+Use `DockableToolbarController` when you need to move a toolbar that is already
+mounted without removing and re-adding it.
 
 ## Development
 
