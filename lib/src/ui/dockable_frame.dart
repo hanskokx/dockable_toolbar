@@ -1,6 +1,7 @@
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/dockable_toolbar_theme.dart';
 import 'scrollable_viewport.dart';
 import 'toolbar_grip_dots.dart';
 
@@ -38,16 +39,39 @@ class DockableFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color gripColor = scheme.onSurface.withValues(alpha: 0.58);
-    final Color frameColor = scheme.surfaceContainerLow;
+    final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
+    final DockableToolbarFrameThemeData frameTheme = theme.frame!;
+    final DockableToolbarGripThemeData gripTheme = theme.grip!;
+    final DockableToolbarOrientationToggleThemeData toggleTheme =
+        theme.orientationToggle!;
+    final DockableToolbarSurfaceThemeData surfaceTheme = theme.surface!;
+    final TextDirection textDirection = Directionality.of(context);
+    final Color frameColor = frameTheme.backgroundColor!;
+    final BorderRadiusGeometry frameBorderRadius = frameTheme.borderRadius!;
+    final BorderRadius resolvedFrameBorderRadius = frameBorderRadius.resolve(
+      textDirection,
+    );
+    final Color floatingBorderColor = frameTheme.floatingBorderColor!;
+    final double floatingBorderWidth = frameTheme.floatingBorderWidth!;
+    final Color gripColor = gripTheme.color!;
 
-    final double frameInnerInset = isFloating ? 4 : 0;
-    const double gripRailExtent = 18;
-    const double toggleRailExtent = 38;
-    const EdgeInsets toggleRailPadding = EdgeInsets.all(6);
+    final double frameInnerInset = isFloating
+        ? frameTheme.floatingInnerInset!
+        : 0;
+    final double frameChromeInset = frameTheme.chromeInset!;
+    final double gripRailExtent = gripTheme.railExtent!;
+    final double toggleRailExtent = toggleTheme.railExtent!;
+    final EdgeInsets toggleRailPadding = toggleTheme.railPadding!;
+    final double gripHandleExtent = gripTheme.handleExtent!;
     final bool isHorizontal =
         orientation == DockableToolbarOrientation.horizontal;
+    final EdgeInsets gripMargin = isHorizontal
+        ? (isFloating
+              ? gripTheme.floatingHorizontalMargin!
+              : gripTheme.dockedHorizontalMargin!)
+        : (isFloating
+              ? gripTheme.floatingVerticalMargin!
+              : gripTheme.dockedVerticalMargin!);
 
     final Widget grip = MouseRegion(
       cursor: SystemMouseCursors.move,
@@ -59,26 +83,28 @@ class DockableFrame extends StatelessWidget {
         onPanEnd: (_) => onPanEnd(),
         child: isHorizontal
             ? Container(
-                width: 14,
-                margin: EdgeInsets.fromLTRB(
-                  4,
-                  isFloating ? 10 : 6,
-                  0,
-                  isFloating ? 10 : 6,
-                ),
+                width: gripHandleExtent,
+                margin: gripMargin,
                 alignment: Alignment.center,
-                child: ToolbarGripDots(axis: Axis.vertical, color: gripColor),
+                child: ToolbarGripDots(
+                  axis: Axis.vertical,
+                  color: gripColor,
+                  spacing: gripTheme.dotSpacing!,
+                  longExtent: gripTheme.dotLongExtent!,
+                  shortExtent: gripTheme.dotShortExtent!,
+                ),
               )
             : Container(
-                height: 14,
-                margin: EdgeInsets.fromLTRB(
-                  isFloating ? 10 : 8,
-                  4,
-                  isFloating ? 10 : 8,
-                  0,
-                ),
+                height: gripHandleExtent,
+                margin: gripMargin,
                 alignment: Alignment.center,
-                child: ToolbarGripDots(axis: Axis.horizontal, color: gripColor),
+                child: ToolbarGripDots(
+                  axis: Axis.horizontal,
+                  color: gripColor,
+                  spacing: gripTheme.dotSpacing!,
+                  longExtent: gripTheme.dotLongExtent!,
+                  shortExtent: gripTheme.dotShortExtent!,
+                ),
               ),
       ),
     );
@@ -88,21 +114,45 @@ class DockableFrame extends StatelessWidget {
         showFloatingOrientationToggle &&
         onFloatingToggleOrientation != null;
 
+    final BorderRadiusGeometry toggleBorderRadius = toggleTheme.borderRadius!;
+    final BorderRadius resolvedToggleBorderRadius = toggleBorderRadius.resolve(
+      textDirection,
+    );
+
     final Widget orientationToggleButton = IconButton(
       key: floatingOrientationToggleKey,
       onPressed: onFloatingToggleOrientation,
-      icon: Icon(isHorizontal ? Icons.swap_vert : Icons.swap_horiz, size: 16),
-      style: IconButton.styleFrom(
+      icon: Icon(
+        isHorizontal ? Icons.swap_vert : Icons.swap_horiz,
+        size: toggleTheme.iconSize!,
+      ),
+      style: ButtonStyle(
         visualDensity: VisualDensity.compact,
-        minimumSize: const Size.square(26),
-        maximumSize: const Size.square(26),
-        padding: EdgeInsets.zero,
-        backgroundColor: scheme.surface.withValues(alpha: 0.08),
-        foregroundColor: scheme.onSurface.withValues(alpha: 0.86),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
-          side: BorderSide(color: scheme.outline.withValues(alpha: 0.28)),
+        minimumSize: WidgetStatePropertyAll<Size>(toggleTheme.buttonSize!),
+        maximumSize: WidgetStatePropertyAll<Size>(toggleTheme.buttonSize!),
+        padding: const WidgetStatePropertyAll<EdgeInsets>(EdgeInsets.zero),
+        backgroundColor: WidgetStateProperty.resolveWith((
+          Set<WidgetState> states,
+        ) {
+          return toggleTheme.backgroundColor!.resolve(states);
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((
+          Set<WidgetState> states,
+        ) {
+          return toggleTheme.foregroundColor!.resolve(states);
+        }),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(
+            borderRadius: resolvedToggleBorderRadius,
+            side: BorderSide.none,
+          ),
         ),
+        side: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          return BorderSide(
+            color: toggleTheme.borderColor!.resolve(states)!,
+            width: toggleTheme.borderWidth!,
+          );
+        }),
       ),
     );
     final Widget orientationToggle = showTooltips
@@ -123,14 +173,17 @@ class DockableFrame extends StatelessWidget {
     );
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: resolvedFrameBorderRadius,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: frameColor,
           border: isFloating
-              ? Border.all(color: scheme.outline.withValues(alpha: 0.28))
+              ? Border.all(
+                  color: floatingBorderColor,
+                  width: floatingBorderWidth,
+                )
               : null,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: frameBorderRadius,
         ),
         child: Stack(
           children: <Widget>[
@@ -140,15 +193,25 @@ class DockableFrame extends StatelessWidget {
                 ignoring: ignoreContentPointer,
                 child: ToolbarScrollableViewport(
                   axis: isHorizontal ? Axis.horizontal : Axis.vertical,
-                  indicatorColor: scheme.onSurface.withValues(alpha: 0.62),
+                  indicatorColor: surfaceTheme.scrollIndicatorColor!,
                   child: child,
                 ),
               ),
             ),
             if (isHorizontal)
-              Positioned(left: 2, top: 2, bottom: 2, child: grip)
+              Positioned(
+                left: frameChromeInset,
+                top: frameChromeInset,
+                bottom: frameChromeInset,
+                child: grip,
+              )
             else
-              Positioned(left: 2, right: 2, top: 2, child: grip),
+              Positioned(
+                left: frameChromeInset,
+                right: frameChromeInset,
+                top: frameChromeInset,
+                child: grip,
+              ),
             if (showToggle)
               if (isHorizontal)
                 Positioned(

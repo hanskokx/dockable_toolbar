@@ -3,6 +3,7 @@ import 'package:dockable_toolbar/src/drag/drop_targets_painter.dart';
 import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/theme/dockable_toolbar_theme.dart';
 import 'package:dockable_toolbar/src/ui/dockable_frame.dart';
 import 'package:flutter/material.dart';
 
@@ -14,6 +15,7 @@ class ToolbarSurfaceStackBuilder extends StatelessWidget {
     required this.toolbars,
     required this.activeDropTargets,
     required this.dragActive,
+    required this.hoveredDropEdge,
     required this.stateFor,
     required this.resolveTopLeft,
     required this.effectiveOrientation,
@@ -28,6 +30,7 @@ class ToolbarSurfaceStackBuilder extends StatelessWidget {
   final List<DockableToolbarEntry> toolbars;
   final List<DropTarget> activeDropTargets;
   final bool dragActive;
+  final DockableToolbarDockEdge? hoveredDropEdge;
   final ToolbarState? Function(String id) stateFor;
   final Offset Function(String id, Size bounds) resolveTopLeft;
   final DockableToolbarOrientation Function(
@@ -43,7 +46,20 @@ class ToolbarSurfaceStackBuilder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
+    final DockableToolbarDropTargetThemeData dropTargetTheme =
+        theme.dropTarget!;
     final List<Widget> stackChildren = <Widget>[];
+    final Map<DockableToolbarDockEdge, Color> dropTargetColors =
+        <DockableToolbarDockEdge, Color>{};
+    for (final DropTarget target in activeDropTargets) {
+      final Set<WidgetState> states = <WidgetState>{
+        if (dragActive) WidgetState.dragged,
+        if (hoveredDropEdge == target.edge) WidgetState.selected,
+      };
+      dropTargetColors[target.edge] =
+          dropTargetTheme.color!.resolve(states) ?? Colors.transparent;
+    }
 
     // Keep this layer mounted to avoid subtree churn while dragging.
     stackChildren.add(
@@ -55,9 +71,8 @@ class ToolbarSurfaceStackBuilder extends StatelessWidget {
                 ? null
                 : DropTargetsPainter(
                     targets: activeDropTargets,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.14),
+                    edgeColors: dropTargetColors,
+                    radius: dropTargetTheme.radius!,
                   ),
           ),
         ),

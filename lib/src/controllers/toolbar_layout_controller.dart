@@ -16,15 +16,18 @@ class ToolbarLayoutController {
     required ToolbarDragSession dragSession,
     required List<DockableToolbarEntry> Function() entries,
     required EdgeInsets Function() canvasPadding,
+    required double Function() dropTargetThickness,
   }) : _toolbarStore = toolbarStore,
        _dragSession = dragSession,
        _entries = entries,
-       _canvasPadding = canvasPadding;
+       _canvasPadding = canvasPadding,
+       _dropTargetThickness = dropTargetThickness;
 
   final ToolbarStateStore _toolbarStore;
   final ToolbarDragSession _dragSession;
   final List<DockableToolbarEntry> Function() _entries;
   final EdgeInsets Function() _canvasPadding;
+  final double Function() _dropTargetThickness;
 
   DockableToolbarOrientation effectiveOrientation({
     required String id,
@@ -131,6 +134,7 @@ class ToolbarLayoutController {
 
   List<DropTarget> allDropTargets({required Size bounds}) {
     final EdgeInsets padding = _canvasPadding();
+    final double thickness = _dropTargetThickness();
     return DockableToolbarDockEdge.values
         .map(
           (DockableToolbarDockEdge edge) => DropTarget(
@@ -139,6 +143,7 @@ class ToolbarLayoutController {
               bounds: bounds,
               edge: edge,
               padding: padding,
+              thickness: thickness,
             ),
           ),
         )

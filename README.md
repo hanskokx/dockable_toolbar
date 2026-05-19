@@ -161,6 +161,63 @@ releases without direct replacement APIs.
 - `DockableToolbarController.setPlacement()` intentionally overrides the live
   placement of an already-mounted toolbar.
 
+## Theming
+
+`dockable_toolbar` supports app-wide and local theming via:
+
+- `DockableToolbarThemeData` (`ThemeExtension`)
+- `DockableToolbarTheme` (`InheritedTheme`)
+- `ThemeData.withDockableToolbarTheme(...)` helper
+
+### App-Wide Theme Registration
+
+```dart
+MaterialApp(
+  theme: ThemeData.light().withDockableToolbarTheme(
+    const DockableToolbarThemeData(
+      frame: DockableToolbarFrameThemeData(
+        backgroundColor: Color(0xFFF3F7FF),
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+      grip: DockableToolbarGripThemeData(
+        color: Color(0xFF2B3954),
+      ),
+      dropTarget: DockableToolbarDropTargetThemeData(
+        thickness: 64,
+        color: WidgetStatePropertyAll(Color(0x332B6CFF)),
+      ),
+    ),
+  ),
+  home: const ToolbarHost(),
+);
+```
+
+### Local Override
+
+Use `DockableToolbarTheme` to override just a subtree:
+
+```dart
+DockableToolbarTheme(
+  data: const DockableToolbarThemeData(
+    frame: DockableToolbarFrameThemeData(
+      backgroundColor: Color(0xFFFFF4E6),
+    ),
+    orientationToggle: DockableToolbarOrientationToggleThemeData(
+      backgroundColor: WidgetStatePropertyAll(Color(0x1A9E5F00)),
+    ),
+  ),
+  child: DockableToolbarSurface(
+    toolbars: [...],
+  ),
+)
+```
+
+### Padding Precedence
+
+`DockableToolbarSurface.canvasPadding` remains supported, but if a local or
+theme-extension `DockableToolbarThemeData.surface.canvasPadding` is provided,
+that theme value takes precedence.
+
 ## Restoring Layouts
 
 Persist each toolbar's latest `DockableToolbarPlacement` from

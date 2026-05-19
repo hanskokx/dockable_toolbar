@@ -60,6 +60,13 @@ DockableToolbarEntry _simpleEntry({
   );
 }
 
+BoxDecoration _firstToolbarFrameDecoration(WidgetTester tester) {
+  final Finder frame = find.byWidgetPredicate((Widget widget) {
+    return widget is DecoratedBox && widget.decoration is BoxDecoration;
+  }).first;
+  return tester.widget<DecoratedBox>(frame).decoration as BoxDecoration;
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -615,5 +622,141 @@ void main() {
     );
     expect(handlePos.dx, closeTo(8, 2));
     expect(handlePos.dy, closeTo(8, 2));
+  });
+
+  testWidgets('ThemeData extension updates frame color', (
+    WidgetTester tester,
+  ) async {
+    final ThemeData themed = ThemeData.light().withDockableToolbarTheme(
+      const DockableToolbarThemeData(
+        frame: DockableToolbarFrameThemeData(backgroundColor: Colors.orange),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themed,
+        home: Scaffold(
+          body: SizedBox(
+            width: 720,
+            height: 420,
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: DockableToolbarSurface(
+                    toolbars: <DockableToolbarEntry>[_simpleEntry()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final BoxDecoration decoration = _firstToolbarFrameDecoration(tester);
+    expect(decoration.color, Colors.orange);
+  });
+
+  testWidgets('Inherited theme overrides ThemeData extension values', (
+    WidgetTester tester,
+  ) async {
+    final ThemeData themed = ThemeData.light().withDockableToolbarTheme(
+      const DockableToolbarThemeData(
+        frame: DockableToolbarFrameThemeData(backgroundColor: Colors.red),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themed,
+        home: Scaffold(
+          body: DockableToolbarTheme(
+            data: const DockableToolbarThemeData(
+              frame: DockableToolbarFrameThemeData(
+                backgroundColor: Colors.blue,
+              ),
+            ),
+            child: SizedBox(
+              width: 720,
+              height: 420,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: DockableToolbarSurface(
+                      toolbars: <DockableToolbarEntry>[_simpleEntry()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final BoxDecoration decoration = _firstToolbarFrameDecoration(tester);
+    expect(decoration.color, Colors.blue);
+  });
+
+  testWidgets('theme canvasPadding overrides widget canvasPadding', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DockableToolbarTheme(
+            data: const DockableToolbarThemeData(
+              surface: DockableToolbarSurfaceThemeData(
+                canvasPadding: EdgeInsets.all(40),
+              ),
+            ),
+            child: SizedBox(
+              width: 720,
+              height: 420,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: DockableToolbarSurface(
+                      canvasPadding: const EdgeInsets.all(8),
+                      toolbars: <DockableToolbarEntry>[
+                        _simpleEntry(
+                          placement: const DockableToolbarPlacement(
+                            offset: Offset(0, 0),
+                            orientation: DockableToolbarOrientation.horizontal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Offset handlePos = tester.getTopLeft(
+      find.byKey(const ValueKey<String>('dockable_toolbar_handle_toolbar')),
+    );
+    expect(handlePos.dx, closeTo(40, 2));
+    expect(handlePos.dy, closeTo(40, 2));
+  });
+
+  test('theme data lerp transitions scalar fields', () {
+    const DockableToolbarThemeData a = DockableToolbarThemeData(
+      grip: DockableToolbarGripThemeData(railExtent: 10),
+      dropTarget: DockableToolbarDropTargetThemeData(thickness: 20),
+    );
+    const DockableToolbarThemeData b = DockableToolbarThemeData(
+      grip: DockableToolbarGripThemeData(railExtent: 30),
+      dropTarget: DockableToolbarDropTargetThemeData(thickness: 60),
+    );
+
+    final DockableToolbarThemeData mid = a.lerp(b, 0.5);
+    expect(mid.grip!.railExtent, 20);
+    expect(mid.dropTarget!.thickness, 40);
   });
 }

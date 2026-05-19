@@ -14,6 +14,7 @@ import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
 import 'package:dockable_toolbar/src/surface/toolbar_surface_stack_builder.dart';
+import 'package:dockable_toolbar/src/theme/dockable_toolbar_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
@@ -84,6 +85,8 @@ class DockableToolbarSurface extends StatefulWidget {
 class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
   final ToolbarDragSession _dragSession = ToolbarDragSession();
+  EdgeInsets _effectiveCanvasPadding = const EdgeInsets.all(8);
+  double _effectiveDropTargetThickness = 52;
   late final ToolbarCommandController _commandController;
   late final ToolbarControllerLifecycle _controllerLifecycle;
   late final ToolbarDragController _dragController;
@@ -124,13 +127,14 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
-      canvasPadding: () => widget.canvasPadding,
+      canvasPadding: () => _effectiveCanvasPadding,
+      dropTargetThickness: () => _effectiveDropTargetThickness,
     );
     _interactionController = ToolbarInteractionController(
       toolbarStore: _toolbarStore,
       dragController: _dragController,
       layoutController: _layoutController,
-      canvasPadding: () => widget.canvasPadding,
+      canvasPadding: () => _effectiveCanvasPadding,
     );
     _placementCoordinator = ToolbarPlacementCoordinator(
       toolbarStore: _toolbarStore,
@@ -152,7 +156,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           _commitPlacementUpdates(changedIds: changedIds),
       emitDockedInsets: () {
         _placementCoordinator.emitDockedInsets(
-          canvasPadding: widget.canvasPadding,
+          canvasPadding: _effectiveCanvasPadding,
           onDockedInsetsChanged: widget.onDockedInsetsChanged,
         );
       },
@@ -192,6 +196,16 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
   @override
   Widget build(BuildContext context) {
+    final DockableToolbarThemeData resolvedTheme = DockableToolbarTheme.of(
+      context,
+    );
+    final DockableToolbarThemeData? maybeTheme = DockableToolbarTheme.maybeOf(
+      context,
+    );
+    _effectiveCanvasPadding =
+        maybeTheme?.surface?.canvasPadding ?? widget.canvasPadding;
+    _effectiveDropTargetThickness = resolvedTheme.dropTarget!.thickness!;
+
     if (widget.toolbars.isEmpty) {
       return const SizedBox.expand();
     }
@@ -231,6 +245,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           toolbars: widget.toolbars,
           activeDropTargets: activeDropTargets,
           dragActive: _dragSession.isActive,
+          hoveredDropEdge: _dragSession.hoveredDropTarget?.edge,
           stateFor: _toolbarStore.stateFor,
           resolveTopLeft: (String id, Size panelBounds) =>
               _layoutController.resolvedTopLeft(id: id, bounds: panelBounds),
@@ -269,7 +284,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       applyResult = _commandController.applyRequestedPlacements(
         requestedPlacements: requestedPlacements,
         bounds: bounds,
-        canvasPadding: widget.canvasPadding,
+        canvasPadding: _effectiveCanvasPadding,
         normalizePlacement: _layoutController.normalizedPlacement,
       );
     });
@@ -345,7 +360,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       changedIds: changedIds,
       sizeSyncNeeded: sizeSyncNeeded,
       scheduleSizeSync: _runtimeController.scheduleSizeSync,
-      canvasPadding: widget.canvasPadding,
+      canvasPadding: _effectiveCanvasPadding,
       onDockedInsetsChanged: widget.onDockedInsetsChanged,
     );
   }
