@@ -340,22 +340,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       }
     });
 
-    if (sizeSyncNeeded) {
-      _scheduleSizeSync();
-    }
-    if (changedIds.isEmpty) {
-      return;
-    }
-
-    for (final String id in changedIds) {
-      final ToolbarState? state = _toolbarStore.stateFor(id);
-      final DockableToolbarEntry? entry = _entryForId(id);
-      if (state == null || entry == null) {
-        continue;
-      }
-      entry.onPlacementChanged?.call(state.placement);
-    }
-    _emitDockedInsets();
+    _commitPlacementUpdates(
+      changedIds: changedIds,
+      sizeSyncNeeded: sizeSyncNeeded,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -394,8 +382,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       state.placement = state.placement.copyWith(orientation: next);
       state.floatingAnchor = null;
     });
-    _scheduleSizeSync();
-    _emitPlacementChange(id: id, state: state, entry: entry);
+    _commitPlacementUpdates(changedIds: <String>[id], sizeSyncNeeded: true);
   }
 
   // -------------------------------------------------------------------------
@@ -541,9 +528,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     });
 
     if (entry != null) {
-      _emitPlacementChange(id: id, state: state, entry: entry);
+      _commitPlacementUpdates(changedIds: <String>[id]);
     }
-    _emitDockedInsets();
   }
 
   // -------------------------------------------------------------------------
@@ -621,6 +607,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       _pendingNormalizeBounds = null;
 
       bool changed = false;
+      final List<String> changedIds = <String>[];
       for (final DockableToolbarEntry entry in widget.toolbars) {
         final ToolbarState? state = _toolbarStore.stateFor(entry.id);
         if (state == null) {
@@ -635,6 +622,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         if (next != state.placement) {
           state.placement = next;
           changed = true;
+          changedIds.add(entry.id);
         }
       }
 
@@ -643,7 +631,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       }
 
       setState(() {});
-      _emitAllPlacementChanges();
+      _commitPlacementUpdates(changedIds: changedIds);
     });
   }
 
@@ -864,23 +852,28 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
   }
 
-  void _emitPlacementChange({
-    required String id,
-    required ToolbarState state,
-    required DockableToolbarEntry entry,
+  void _commitPlacementUpdates({
+    required Iterable<String> changedIds,
+    bool sizeSyncNeeded = false,
   }) {
-    entry.onPlacementChanged?.call(state.placement);
-    _emitDockedInsets();
-  }
-
-  void _emitAllPlacementChanges() {
-    for (final DockableToolbarEntry entry in widget.toolbars) {
-      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-      if (state != null) {
-        entry.onPlacementChanged?.call(state.placement);
-      }
+    if (sizeSyncNeeded) {
+      _scheduleSizeSync();
     }
-    _emitDockedInsets();
+
+    bool emittedPlacement = false;
+    for (final String id in changedIds) {
+      final ToolbarState? state = _toolbarStore.stateFor(id);
+      final DockableToolbarEntry? entry = _entryForId(id);
+      if (state == null || entry == null) {
+        continue;
+      }
+      entry.onPlacementChanged?.call(state.placement);
+      emittedPlacement = true;
+    }
+
+    if (emittedPlacement || sizeSyncNeeded) {
+      _emitDockedInsets();
+    }
   }
 
   // -------------------------------------------------------------------------
