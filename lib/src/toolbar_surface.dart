@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'drop_target.dart';
 import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
+import 'toolbar_command_controller.dart';
 import 'toolbar_controller.dart';
 import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
@@ -80,6 +81,7 @@ class DockableToolbarSurface extends StatefulWidget {
 class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
   final ToolbarDragSession _dragSession = ToolbarDragSession();
+  late final ToolbarCommandController _commandController;
 
   EdgeInsets? _lastEmittedDockedInsets;
   bool _sizeSyncScheduled = false;
@@ -91,6 +93,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   void initState() {
     super.initState();
     _toolbarStore.seed(widget.toolbars);
+    _commandController = ToolbarCommandController(
+      toolbarStore: _toolbarStore,
+      dragSession: _dragSession,
+      entries: () => widget.toolbars,
+    );
     _attachController();
     _scheduleSizeSync();
   }
@@ -296,59 +303,20 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       return;
     }
 
-    final List<String> changedIds = <String>[];
-    bool sizeSyncNeeded = false;
+    ToolbarCommandApplyResult applyResult = ToolbarCommandApplyResult.empty;
 
     setState(() {
-      if (_dragSession.isActive) {
-        _dragSession.clear();
-      }
-
-      for (final MapEntry<String, DockableToolbarPlacement> request
-          in requestedPlacements.entries) {
-        final ToolbarState? state = _toolbarStore.stateFor(request.key);
-        final DockableToolbarEntry? entry = widget.toolbars.withId(request.key);
-        if (state == null || entry == null) {
-          continue;
-        }
-
-        final DockableToolbarPlacement previous = state.placement;
-        if (request.value.isDocked) {
-          state.floatingAnchor = null;
-        } else {
-          state.floatingAnchor = DockableToolbarGeometry.anchorFromOffset(
-            offset: request.value.offset,
-            panelSize: state.size,
-            bounds: bounds,
-            padding: widget.canvasPadding,
-          );
-        }
-
-        final DockableToolbarPlacement normalized = _normalizedPlacement(
-          id: request.key,
-          entry: entry,
-          placement: request.value,
-          bounds: bounds,
-        );
-        if (normalized == previous) {
-          continue;
-        }
-
-        state.placement = normalized;
-        if (normalized.isDocked) {
-          state.floatingAnchor = null;
-        }
-        changedIds.add(request.key);
-        if (normalized.orientation != previous.orientation ||
-            normalized.isDocked != previous.isDocked) {
-          sizeSyncNeeded = true;
-        }
-      }
+      applyResult = _commandController.applyRequestedPlacements(
+        requestedPlacements: requestedPlacements,
+        bounds: bounds,
+        canvasPadding: widget.canvasPadding,
+        normalizePlacement: _normalizedPlacement,
+      );
     });
 
     _commitPlacementUpdates(
-      changedIds: changedIds,
-      sizeSyncNeeded: sizeSyncNeeded,
+      changedIds: applyResult.changedIds,
+      sizeSyncNeeded: applyResult.sizeSyncNeeded,
     );
   }
 
