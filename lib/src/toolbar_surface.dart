@@ -143,7 +143,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       normalizeInBounds: (Size bounds) =>
           _placementCoordinator.normalizePlacementsInBounds(
             bounds: bounds,
-            normalizePlacement: _normalizedPlacement,
+            normalizePlacement: _layoutController.normalizedPlacement,
           ),
       commitPlacementUpdates: (Iterable<String> changedIds) =>
           _commitPlacementUpdates(changedIds: changedIds),
@@ -264,7 +264,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
         requestedPlacements: requestedPlacements,
         bounds: bounds,
         canvasPadding: widget.canvasPadding,
-        normalizePlacement: _normalizedPlacement,
+        normalizePlacement: _layoutController.normalizedPlacement,
       );
     });
 
@@ -329,20 +329,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     if (changedIds.isNotEmpty) {
       _commitPlacementUpdates(changedIds: changedIds);
     }
-  }
-
-  DockableToolbarPlacement _normalizedPlacement({
-    required String id,
-    required DockableToolbarEntry entry,
-    required DockableToolbarPlacement placement,
-    required Size bounds,
-  }) {
-    return _layoutController.normalizedPlacement(
-      id: id,
-      entry: entry,
-      placement: placement,
-      bounds: bounds,
-    );
   }
 
   void _commitPlacementUpdates({
