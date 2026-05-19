@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'floating_panel_anchor.dart';
-import 'toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/floating_panel_anchor.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 
 /// Internal pure geometry helpers for dockable toolbar placement.
 class DockableToolbarGeometry {

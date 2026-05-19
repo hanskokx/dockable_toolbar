@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-import 'toolbar_entry.dart';
-import 'toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 
 /// Internal runtime helper for post-frame scheduling and size synchronization.
 class ToolbarSurfaceRuntimeController {

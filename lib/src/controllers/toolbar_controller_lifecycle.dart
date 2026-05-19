@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'toolbar_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_controller.dart';
 
 /// Internal lifecycle helper for controller binding and apply scheduling.
 class ToolbarControllerLifecycle {

@@ -1,6 +1,6 @@
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:flutter/material.dart';
 
-import '../toolbar_placement.dart';
 import 'scrollable_viewport.dart';
 import 'toolbar_grip_dots.dart';
 

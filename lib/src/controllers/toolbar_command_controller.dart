@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 
-import 'toolbar_drag_session.dart';
-import 'toolbar_entry.dart';
-import 'toolbar_geometry.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_state.dart';
-import 'toolbar_state_store.dart';
+import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/layout/toolbar_geometry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
 
 class ToolbarCommandApplyResult {
   const ToolbarCommandApplyResult({

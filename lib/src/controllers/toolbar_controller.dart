@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import 'toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 
 /// Imperative controller for a [DockableToolbarSurface].
 ///

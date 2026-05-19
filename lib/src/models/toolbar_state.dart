@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-import 'floating_panel_anchor.dart';
-import 'toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/floating_panel_anchor.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 
 class ToolbarState {
   ToolbarState({required DockableToolbarPlacement initialPlacement})

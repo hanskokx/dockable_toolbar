@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 
 class DropTarget {
   const DropTarget({required this.edge, required this.rect});

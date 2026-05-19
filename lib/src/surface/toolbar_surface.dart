@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
 
-import 'drop_target.dart';
-import 'toolbar_command_controller.dart';
-import 'toolbar_controller.dart';
-import 'toolbar_controller_lifecycle.dart';
-import 'toolbar_drag_controller.dart';
-import 'toolbar_drag_session.dart';
-import 'toolbar_entry.dart';
-import 'toolbar_interaction_controller.dart';
-import 'toolbar_layout_controller.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_placement_coordinator.dart';
-import 'toolbar_state.dart';
-import 'toolbar_state_store.dart';
-import 'toolbar_surface_runtime_controller.dart';
-import 'toolbar_surface_stack_builder.dart';
+import 'package:dockable_toolbar/src/drag/drop_target.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_command_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_controller_lifecycle.dart';
+import 'package:dockable_toolbar/src/drag/toolbar_drag_controller.dart';
+import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_interaction_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_layout_controller.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_placement_coordinator.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_surface_runtime_controller.dart';
+import 'package:dockable_toolbar/src/surface/toolbar_surface_stack_builder.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
 ///

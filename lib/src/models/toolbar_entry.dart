@@ -1,7 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 
-import 'toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 
 /// Descriptor for a single toolbar managed by [DockableToolbarSurface].
 ///

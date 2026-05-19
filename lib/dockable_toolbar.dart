@@ -7,7 +7,7 @@
 /// for imperative live placement updates.
 library;
 
-export 'src/toolbar_controller.dart';
-export 'src/toolbar_entry.dart';
-export 'src/toolbar_placement.dart';
-export 'src/toolbar_surface.dart';
+export 'src/controllers/toolbar_controller.dart';
+export 'src/models/toolbar_entry.dart';
+export 'src/models/toolbar_placement.dart';
+export 'src/surface/toolbar_surface.dart';

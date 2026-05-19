@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'drop_target.dart';
+import 'package:dockable_toolbar/src/drag/drop_target.dart';
 
 /// Internal mutable drag-session state for a single active toolbar drag.
 class ToolbarDragSession {

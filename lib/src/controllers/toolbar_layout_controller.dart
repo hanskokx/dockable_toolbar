@@ -1,13 +1,13 @@
 import 'package:flutter/widgets.dart';
 
-import 'drop_target.dart';
-import 'floating_panel_anchor.dart';
-import 'toolbar_drag_session.dart';
-import 'toolbar_entry.dart';
-import 'toolbar_geometry.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_state.dart';
-import 'toolbar_state_store.dart';
+import 'package:dockable_toolbar/src/drag/drop_target.dart';
+import 'package:dockable_toolbar/src/models/floating_panel_anchor.dart';
+import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/layout/toolbar_geometry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
 
 /// Internal controller for layout and drop-target calculations.
 class ToolbarLayoutController {

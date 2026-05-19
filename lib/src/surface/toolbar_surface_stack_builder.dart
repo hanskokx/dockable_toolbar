@@ -1,11 +1,10 @@
+import 'package:dockable_toolbar/src/drag/drop_target.dart';
+import 'package:dockable_toolbar/src/drag/drop_targets_painter.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/ui/dockable_frame.dart';
 import 'package:flutter/material.dart';
-
-import 'drop_target.dart';
-import 'drop_targets_painter.dart';
-import 'toolbar_entry.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_state.dart';
-import 'ui/dockable_frame.dart';
 
 /// Internal render builder for the toolbar surface stack layers.
 class ToolbarSurfaceStackBuilder extends StatelessWidget {

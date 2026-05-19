@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-import 'toolbar_drag_controller.dart';
-import 'toolbar_layout_controller.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_state.dart';
-import 'toolbar_state_store.dart';
+import 'package:dockable_toolbar/src/drag/toolbar_drag_controller.dart';
+import 'package:dockable_toolbar/src/controllers/toolbar_layout_controller.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
 
 /// Internal controller for user interaction mutations.
 class ToolbarInteractionController {

@@ -1,6 +1,6 @@
-import 'toolbar_entry.dart';
-import 'toolbar_placement.dart';
-import 'toolbar_state.dart';
+import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/models/toolbar_state.dart';
 
 /// Internal store for per-toolbar runtime state.
 class ToolbarStateStore {
