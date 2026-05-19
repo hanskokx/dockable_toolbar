@@ -9,6 +9,7 @@ import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
 import 'toolbar_geometry.dart';
 import 'toolbar_placement.dart';
+import 'toolbar_placement_coordinator.dart';
 import 'toolbar_state.dart';
 import 'toolbar_state_store.dart';
 import 'ui/dockable_frame.dart';
@@ -82,8 +83,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
   final ToolbarDragSession _dragSession = ToolbarDragSession();
   late final ToolbarCommandController _commandController;
+  late final ToolbarPlacementCoordinator _placementCoordinator;
 
-  EdgeInsets? _lastEmittedDockedInsets;
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
   bool _controllerApplyScheduled = false;
@@ -94,6 +95,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     super.initState();
     _toolbarStore.seed(widget.toolbars);
     _commandController = ToolbarCommandController(
+      toolbarStore: _toolbarStore,
+      dragSession: _dragSession,
+      entries: () => widget.toolbars,
+    );
+    _placementCoordinator = ToolbarPlacementCoordinator(
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
@@ -585,27 +591,13 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   }
 
   void _normalizePlacementsInBounds({required Size bounds}) {
-    bool changed = false;
-    final List<String> changedIds = <String>[];
-    for (final DockableToolbarEntry entry in widget.toolbars) {
-      final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-      if (state == null) {
-        continue;
-      }
-      final DockableToolbarPlacement next = _normalizedPlacement(
-        id: entry.id,
-        entry: entry,
-        placement: state.placement,
-        bounds: bounds,
-      );
-      if (next != state.placement) {
-        state.placement = next;
-        changed = true;
-        changedIds.add(entry.id);
-      }
-    }
+    final List<String> changedIds = _placementCoordinator
+        .normalizePlacementsInBounds(
+          bounds: bounds,
+          normalizePlacement: _normalizedPlacement,
+        );
 
-    if (!changed) {
+    if (changedIds.isEmpty) {
       return;
     }
 
@@ -772,86 +764,17 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return best;
   }
 
-  // -------------------------------------------------------------------------
-  // Inset computation & emission
-  // -------------------------------------------------------------------------
-
-  void _emitDockedInsets() {
-    if (widget.onDockedInsetsChanged == null) {
-      return;
-    }
-    final EdgeInsets next = _computeDockedInsets();
-    if (_lastEmittedDockedInsets == next) {
-      return;
-    }
-    _lastEmittedDockedInsets = next;
-    widget.onDockedInsetsChanged?.call(next);
-  }
-
-  EdgeInsets _computeDockedInsets() {
-    double consumed(DockableToolbarDockEdge edge) {
-      double total = 0;
-      for (final DockableToolbarEntry entry in widget.toolbars) {
-        if (!entry.dockable) {
-          continue;
-        }
-        final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-        if (state == null) {
-          continue;
-        }
-        final bool isDocked =
-            state.placement.dockEdge == edge &&
-            !_dragSession.isDragging(entry.id);
-        if (!isDocked) {
-          continue;
-        }
-        final double dim = switch (edge) {
-          DockableToolbarDockEdge.left ||
-          DockableToolbarDockEdge.right => state.size.width,
-          DockableToolbarDockEdge.top ||
-          DockableToolbarDockEdge.bottom => state.size.height,
-        };
-        final double padding = switch (edge) {
-          DockableToolbarDockEdge.left => widget.canvasPadding.left,
-          DockableToolbarDockEdge.right => widget.canvasPadding.right,
-          DockableToolbarDockEdge.top => widget.canvasPadding.top,
-          DockableToolbarDockEdge.bottom => widget.canvasPadding.bottom,
-        };
-        total += dim + padding;
-      }
-      return total;
-    }
-
-    return EdgeInsets.fromLTRB(
-      consumed(DockableToolbarDockEdge.left),
-      consumed(DockableToolbarDockEdge.top),
-      consumed(DockableToolbarDockEdge.right),
-      consumed(DockableToolbarDockEdge.bottom),
-    );
-  }
-
   void _commitPlacementUpdates({
     required Iterable<String> changedIds,
     bool sizeSyncNeeded = false,
   }) {
-    if (sizeSyncNeeded) {
-      _scheduleSizeSync();
-    }
-
-    bool emittedPlacement = false;
-    for (final String id in changedIds) {
-      final ToolbarState? state = _toolbarStore.stateFor(id);
-      final DockableToolbarEntry? entry = widget.toolbars.withId(id);
-      if (state == null || entry == null) {
-        continue;
-      }
-      entry.onPlacementChanged?.call(state.placement);
-      emittedPlacement = true;
-    }
-
-    if (emittedPlacement || sizeSyncNeeded) {
-      _emitDockedInsets();
-    }
+    _placementCoordinator.commitPlacementUpdates(
+      changedIds: changedIds,
+      sizeSyncNeeded: sizeSyncNeeded,
+      scheduleSizeSync: _scheduleSizeSync,
+      canvasPadding: widget.canvasPadding,
+      onDockedInsetsChanged: widget.onDockedInsetsChanged,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -896,7 +819,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       setState(() {});
       _scheduleNormalization();
     }
-    _emitDockedInsets();
+    _placementCoordinator.emitDockedInsets(
+      canvasPadding: widget.canvasPadding,
+      onDockedInsetsChanged: widget.onDockedInsetsChanged,
+    );
   }
 
   // -------------------------------------------------------------------------
