@@ -5,6 +5,7 @@ import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
 import 'toolbar_command_controller.dart';
 import 'toolbar_controller.dart';
+import 'toolbar_controller_lifecycle.dart';
 import 'toolbar_drag_controller.dart';
 import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
@@ -84,13 +85,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   final ToolbarStateStore _toolbarStore = ToolbarStateStore();
   final ToolbarDragSession _dragSession = ToolbarDragSession();
   late final ToolbarCommandController _commandController;
+  late final ToolbarControllerLifecycle _controllerLifecycle;
   late final ToolbarDragController _dragController;
   late final ToolbarPlacementCoordinator _placementCoordinator;
 
   bool _sizeSyncScheduled = false;
   bool _normalizeScheduled = false;
-  bool _controllerApplyScheduled = false;
-  Size? _lastLayoutBounds;
 
   @override
   void initState() {
@@ -100,6 +100,17 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
+    );
+    _controllerLifecycle = ToolbarControllerLifecycle(
+      isMounted: () => mounted,
+      hasPendingCommands: () =>
+          widget.controller?.hasPendingPlacements ?? false,
+      applyWithBounds: (Size bounds) =>
+          _applyControllerPlacements(bounds: bounds),
+      onBoundsChanged: () {
+        _scheduleNormalization();
+        _controllerLifecycle.scheduleApply();
+      },
     );
     _dragController = ToolbarDragController(
       toolbarStore: _toolbarStore,
@@ -111,7 +122,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       dragSession: _dragSession,
       entries: () => widget.toolbars,
     );
-    _attachController();
+    _controllerLifecycle.attach(widget.controller);
+    _controllerLifecycle.scheduleApply();
     _scheduleSizeSync();
   }
 
@@ -119,10 +131,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   void didUpdateWidget(covariant DockableToolbarSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.controller != widget.controller) {
-      _detachController(oldWidget.controller);
-      _attachController();
-    }
+    _controllerLifecycle.replaceController(
+      oldController: oldWidget.controller,
+      newController: widget.controller,
+    );
 
     final List<String> removedIds = _toolbarStore.syncEntries(
       oldEntries: oldWidget.toolbars,
@@ -134,12 +146,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
 
     _scheduleSizeSync();
     _scheduleNormalization();
-    _scheduleControllerApply();
+    _controllerLifecycle.scheduleApply();
   }
 
   @override
   void dispose() {
-    _detachController(widget.controller);
+    _controllerLifecycle.detach(widget.controller);
     super.dispose();
   }
 
@@ -152,7 +164,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size bounds = constraints.biggest;
-        _handleLayoutBoundsChanged(bounds);
+        _controllerLifecycle.handleLayoutBoundsChanged(bounds);
 
         // TODO: Move to didChangeDependencies
         // Check whether any orientation changed since the last build and
@@ -259,54 +271,6 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   // -------------------------------------------------------------------------
   // Controller
   // -------------------------------------------------------------------------
-
-  void _attachController() {
-    widget.controller?.addListener(_handleControllerChanged);
-    _scheduleControllerApply();
-  }
-
-  void _detachController(DockableToolbarController? controller) {
-    controller?.removeListener(_handleControllerChanged);
-  }
-
-  void _handleControllerChanged() {
-    final Size? bounds = _lastLayoutBounds;
-    if (bounds != null) {
-      _applyControllerPlacements(bounds: bounds);
-      return;
-    }
-    _scheduleControllerApply();
-  }
-
-  void _scheduleControllerApply() {
-    if (!mounted || _controllerApplyScheduled) {
-      return;
-    }
-    _controllerApplyScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _controllerApplyScheduled = false;
-      if (!mounted) {
-        return;
-      }
-      final Size? bounds = _lastLayoutBounds;
-      if (bounds == null) {
-        if (widget.controller?.hasPendingPlacements ?? false) {
-          _scheduleControllerApply();
-        }
-        return;
-      }
-      _applyControllerPlacements(bounds: bounds);
-    });
-  }
-
-  void _handleLayoutBoundsChanged(Size bounds) {
-    if (_lastLayoutBounds == bounds) {
-      return;
-    }
-    _lastLayoutBounds = bounds;
-    _scheduleNormalization();
-    _scheduleControllerApply();
-  }
 
   void _applyControllerPlacements({required Size bounds}) {
     final Map<String, DockableToolbarPlacement> requestedPlacements =
@@ -498,7 +462,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       if (!mounted) {
         return;
       }
-      final Size? applyBounds = _lastLayoutBounds;
+      final Size? applyBounds = _controllerLifecycle.lastLayoutBounds;
       if (applyBounds == null) {
         return;
       }
