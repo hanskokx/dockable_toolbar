@@ -7,6 +7,7 @@ import 'toolbar_controller_lifecycle.dart';
 import 'toolbar_drag_controller.dart';
 import 'toolbar_drag_session.dart';
 import 'toolbar_entry.dart';
+import 'toolbar_interaction_controller.dart';
 import 'toolbar_layout_controller.dart';
 import 'toolbar_placement.dart';
 import 'toolbar_placement_coordinator.dart';
@@ -86,6 +87,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
   late final ToolbarCommandController _commandController;
   late final ToolbarControllerLifecycle _controllerLifecycle;
   late final ToolbarDragController _dragController;
+  late final ToolbarInteractionController _interactionController;
   late final ToolbarLayoutController _layoutController;
   late final ToolbarPlacementCoordinator _placementCoordinator;
   late final ToolbarSurfaceRuntimeController _runtimeController;
@@ -119,6 +121,12 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
       toolbarStore: _toolbarStore,
       dragSession: _dragSession,
       entries: () => widget.toolbars,
+      canvasPadding: () => widget.canvasPadding,
+    );
+    _interactionController = ToolbarInteractionController(
+      toolbarStore: _toolbarStore,
+      dragController: _dragController,
+      layoutController: _layoutController,
       canvasPadding: () => widget.canvasPadding,
     );
     _placementCoordinator = ToolbarPlacementCoordinator(
@@ -226,13 +234,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
           effectiveOrientation: (String id, DockableToolbarEntry entry) =>
               _layoutController.effectiveOrientation(id: id, entry: entry),
           isDragging: _dragSession.isDragging,
-          onToggleOrientation: (String id) {
-            final DockableToolbarEntry? entry = widget.toolbars.withId(id);
-            if (entry == null) {
-              return;
-            }
-            _toggleOrientation(id: id, entry: entry);
-          },
+          onToggleOrientation: _toggleOrientation,
           onPanStart: (String id, DragStartDetails details) =>
               _startDrag(id: id, bounds: bounds, details: details),
           onPanUpdate: (DragUpdateDetails details) =>
@@ -272,22 +274,14 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     );
   }
 
-  void _toggleOrientation({
-    required String id,
-    required DockableToolbarEntry entry,
-  }) {
-    final ToolbarState? state = _toolbarStore.stateFor(id);
-    if (state == null || state.placement.isDocked) {
+  void _toggleOrientation(String id) {
+    bool changed = false;
+    setState(() {
+      changed = _interactionController.toggleFloatingOrientation(id);
+    });
+    if (!changed) {
       return;
     }
-    final DockableToolbarOrientation next =
-        state.placement.orientation == DockableToolbarOrientation.horizontal
-        ? DockableToolbarOrientation.vertical
-        : DockableToolbarOrientation.horizontal;
-    setState(() {
-      state.placement = state.placement.copyWith(orientation: next);
-      state.floatingAnchor = null;
-    });
     _commitPlacementUpdates(changedIds: <String>[id], sizeSyncNeeded: true);
   }
 
@@ -300,19 +294,13 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     required Size bounds,
     required DragStartDetails details,
   }) {
-    final Offset startTopLeft = _layoutController.resolvedTopLeft(
-      id: id,
-      bounds: bounds,
-    );
     final Offset? pointerOffset = _globalToLocal(details.globalPosition);
 
     setState(() {
-      _dragController.startDrag(
+      _interactionController.startDrag(
         id: id,
         bounds: bounds,
-        startTopLeft: startTopLeft,
         pointerOffset: pointerOffset,
-        canvasPadding: widget.canvasPadding,
       );
     });
   }
@@ -324,12 +312,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     }
 
     setState(() {
-      _dragController.updateDrag(
+      _interactionController.updateDrag(
         bounds: bounds,
         pointerOffset: pointerOffset,
-        isDockable: _layoutController.isDockable,
-        nearestVisibleDropTarget: _layoutController.nearestVisibleDropTarget,
-        canvasPadding: widget.canvasPadding,
       );
     });
   }
@@ -338,12 +323,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
     List<String> changedIds = const <String>[];
 
     setState(() {
-      changedIds = _dragController.endDrag(
-        bounds: bounds,
-        isDockable: _layoutController.isDockable,
-        allDropTargets: (Size b) => _layoutController.allDropTargets(bounds: b),
-        canvasPadding: widget.canvasPadding,
-      );
+      changedIds = _interactionController.endDrag(bounds: bounds);
     });
 
     if (changedIds.isNotEmpty) {
