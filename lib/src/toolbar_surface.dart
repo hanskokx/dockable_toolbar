@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'drop_target.dart';
-import 'drop_targets_painter.dart';
 import 'floating_panel_anchor.dart';
 import 'toolbar_command_controller.dart';
 import 'toolbar_controller.dart';
@@ -14,7 +13,7 @@ import 'toolbar_placement.dart';
 import 'toolbar_placement_coordinator.dart';
 import 'toolbar_state.dart';
 import 'toolbar_state_store.dart';
-import 'ui/dockable_frame.dart';
+import 'toolbar_surface_stack_builder.dart';
 
 /// Root widget that hosts and coordinates any number of dockable toolbars.
 ///
@@ -193,76 +192,30 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
             ? _visibleDropTargets(bounds: bounds)
             : const <DropTarget>[];
 
-        final List<Widget> stackChildren = <Widget>[];
-
-        // Keep this layer mounted to avoid subtree churn while dragging.
-        stackChildren.add(
-          Positioned.fill(
-            key: const ValueKey<String>('dockable_toolbar_drop_targets_layer'),
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: activeDropTargets.isEmpty
-                    ? null
-                    : DropTargetsPainter(
-                        targets: activeDropTargets,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.14),
-                      ),
-              ),
-            ),
-          ),
+        return ToolbarSurfaceStackBuilder(
+          bounds: bounds,
+          toolbars: widget.toolbars,
+          activeDropTargets: activeDropTargets,
+          dragActive: _dragSession.isActive,
+          stateFor: _toolbarStore.stateFor,
+          resolveTopLeft: (String id, Size panelBounds) =>
+              _resolvedTopLeft(id: id, bounds: panelBounds),
+          effectiveOrientation: (String id, DockableToolbarEntry entry) =>
+              _effectiveOrientation(id: id, entry: entry),
+          isDragging: _dragSession.isDragging,
+          onToggleOrientation: (String id) {
+            final DockableToolbarEntry? entry = widget.toolbars.withId(id);
+            if (entry == null) {
+              return;
+            }
+            _toggleOrientation(id: id, entry: entry);
+          },
+          onPanStart: (String id, DragStartDetails details) =>
+              _startDrag(id: id, bounds: bounds, details: details),
+          onPanUpdate: (DragUpdateDetails details) =>
+              _updateDrag(details: details, bounds: bounds),
+          onPanEnd: () => _endDrag(bounds: bounds),
         );
-
-        // One positioned frame per toolbar.
-        final bool dragActive = _dragSession.isActive;
-        for (final DockableToolbarEntry entry in widget.toolbars) {
-          final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-          if (state == null) {
-            continue;
-          }
-          final Offset topLeft = _resolvedTopLeft(id: entry.id, bounds: bounds);
-          final DockableToolbarOrientation orientation = _effectiveOrientation(
-            id: entry.id,
-            entry: entry,
-          );
-          final bool isDocked =
-              state.placement.isDocked && !_dragSession.isDragging(entry.id);
-
-          stackChildren.add(
-            Positioned(
-              key: ValueKey<String>('dockable_toolbar_positioned_${entry.id}'),
-              left: topLeft.dx,
-              top: topLeft.dy,
-              child: DockableFrame(
-                key: state.key,
-                orientation: orientation,
-                isFloating: !isDocked,
-                handleKey: ValueKey<String>(
-                  'dockable_toolbar_handle_${entry.id}',
-                ),
-                floatingOrientationToggleKey: ValueKey<String>(
-                  'dockable_toolbar_orientation_toggle_${entry.id}',
-                ),
-                showFloatingOrientationToggle:
-                    entry.showOrientationToggle && !isDocked,
-                orientationToggleTooltip: entry.orientationToggleTooltip,
-                showTooltips: !dragActive,
-                ignoreContentPointer: dragActive,
-                onFloatingToggleOrientation: () =>
-                    _toggleOrientation(id: entry.id, entry: entry),
-                onPanStart: (DragStartDetails details) =>
-                    _startDrag(id: entry.id, bounds: bounds, details: details),
-                onPanUpdate: (DragUpdateDetails details) =>
-                    _updateDrag(details: details, bounds: bounds),
-                onPanEnd: () => _endDrag(bounds: bounds),
-                child: entry.builder(context, orientation),
-              ),
-            ),
-          );
-        }
-
-        return Stack(children: stackChildren);
       },
     );
   }
