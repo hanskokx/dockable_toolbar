@@ -75,6 +75,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
   int _topDepth = 0;
   EdgeInsets _padding = EdgeInsets.zero;
 
+  double get _headerHeight =>
+      DockableToolbarTheme.of(context).panel?.headerHeight ?? panelHeaderExtent;
+
   /// The tab last pressed. Its drag is recognized here, since the tab itself
   /// goes away when it is torn off.
   String? _pressedTab;
@@ -271,7 +274,8 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       from.size.width,
       math.min(from.size.height, entry.initialSize.height),
     );
-    final Offset at = pointer - Offset(math.min(60, size.width / 2), 16);
+    final Offset at =
+        pointer - Offset(math.min(60, size.width / 2), _headerHeight / 2);
     if (host == id) _promote(id);
     final ToolbarSlot slot = _slots[id]!;
     slot
@@ -840,7 +844,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
                   need,
                   tab.contentHeight == null
                       ? 0
-                      : tab.contentHeight! + panelHeaderExtent,
+                      : tab.contentHeight! + _headerHeight,
                 ),
               ),
         },

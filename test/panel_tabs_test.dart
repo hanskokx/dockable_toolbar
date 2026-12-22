@@ -34,13 +34,15 @@ DockablePanelEntry _panel(
 
 Future<void> _pump(
   WidgetTester tester,
-  List<DockableToolbarEntry> entries,
-) async {
+  List<DockableToolbarEntry> entries, [
+  DockableToolbarThemeData? look,
+]) async {
   tester.view.physicalSize = const Size(800, 600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
+      theme: look == null ? null : ThemeData().withDockableToolbarTheme(look),
       home: Scaffold(
         body: DockableToolbarSurface(
           toolbars: entries,
@@ -220,5 +222,43 @@ void main() {
     await mouse.moveTo(tester.getCenter(_key('tool')));
     await tester.pumpAndSettle();
     expect(shown(), 1);
+  });
+
+  testWidgets('a theme can draw the tabs and buttons, which still work', (
+    WidgetTester tester,
+  ) async {
+    int closed = 0;
+    await _pump(
+      tester,
+      <DockableToolbarEntry>[
+        _panel('a', onClose: () => closed++),
+        _panel('b', edge: null, tabOf: 'a'),
+      ],
+      DockableToolbarThemeData(
+        panel: DockableToolbarPanelThemeData(
+          headerHeight: 40,
+          tabBuilder: (_, DockablePanelEntry panel, bool selected) =>
+              Text('${panel.title} $selected'),
+          buttonBuilder:
+              (_, DockablePanelButton button, _, VoidCallback onPressed) =>
+                  GestureDetector(onTap: onPressed, child: Text(button.name)),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('b false'));
+    await tester.pumpAndSettle();
+    expect(find.text('b true'), findsOneWidget);
+    expect(_key('body_b'), findsOneWidget);
+
+    await tester.tap(find.text('a false'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('close'));
+    expect(closed, 1);
+
+    await tester.tap(find.text('collapse'));
+    await tester.pumpAndSettle();
+    expect(_rect(tester, 'a').height, 40);
+    expect(find.text('expand'), findsOneWidget);
   });
 }

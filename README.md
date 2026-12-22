@@ -206,6 +206,24 @@ A docked toolbar's grip fades in while the pointer is over the toolbar, where
 there is a mouse. Set `hideGripUntilHover: false` to keep it shown. Docked
 panels and toolbars have no outline unless `docked.border` sets one.
 
+### Panel title bars and tabs
+
+`panel` styles a panel's title bar: `headerHeight`, `headerColor`,
+`titleStyle`, `tabStyle`, `selectedTabStyle`, `indicatorColor` and `iconColor`.
+To use your app's own widgets, give it builders. The package still handles
+tapping and dragging the tabs.
+
+```dart
+DockableToolbarThemeData(
+  panel: DockableToolbarPanelThemeData(
+    tabBuilder: (context, panel, selected) =>
+        MyTab(panel.title, selected: selected),
+    buttonBuilder: (context, button, label, onPressed) =>
+        MyIconButton(button, tooltip: label, onPressed: onPressed),
+  ),
+)
+```
+
 ### Animation
 
 Things glide to their new places, and blend between their docked and floating

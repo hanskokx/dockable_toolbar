@@ -9,6 +9,8 @@
   `DockableToolbarDockedThemeData.hideGripUntilHover` to false to keep it shown.
 - `DockableToolbarPlacement` has new `flex`, `tabOf`, `tabIndex` and `activeTab`
   fields, saved with the rest.
+- `DockableToolbarThemeData.panel` styles panel title bars and tabs, and can
+  draw the tabs and buttons with your own widgets.
 
 ## 1.1.0
 

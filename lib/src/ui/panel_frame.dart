@@ -58,9 +58,41 @@ class DockablePanelFrame extends StatelessWidget {
     final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
     final DockableToolbarFrameThemeData frame = theme.frame!;
     final bool floating = dockEdge == null;
+    final DockableToolbarPanelThemeData? look = theme.panel;
 
-    final Widget header = SizedBox(
-      height: panelHeaderExtent,
+    Widget button(
+      DockablePanelButton kind,
+      String key,
+      String label,
+      VoidCallback onPressed,
+    ) {
+      final Widget? built = look?.buttonBuilder?.call(
+        context,
+        kind,
+        label,
+        onPressed,
+      );
+      if (built != null) {
+        return KeyedSubtree(key: ValueKey<String>(key), child: built);
+      }
+      return IconButton(
+        key: ValueKey<String>(key),
+        onPressed: onPressed,
+        tooltip: _tooltip(label),
+        color: look?.iconColor,
+        iconSize: 16,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(switch (kind) {
+          DockablePanelButton.collapse => Icons.expand_less,
+          DockablePanelButton.expand => Icons.expand_more,
+          DockablePanelButton.close => Icons.close,
+        }),
+      );
+    }
+
+    final Widget header = Container(
+      height: look?.headerHeight ?? panelHeaderExtent,
+      color: look?.headerColor,
       child: Row(
         children: <Widget>[
           Expanded(
@@ -77,7 +109,7 @@ class DockablePanelFrame extends StatelessWidget {
                   onPanUpdate: onPanUpdate,
                   onPanEnd: (_) => onPanEnd(),
                   child: tabs.length > 1
-                      ? _tabStrip(context)
+                      ? _tabStrip(context, look)
                       : Padding(
                           padding: const EdgeInsetsDirectional.only(start: 10),
                           child: Align(
@@ -86,7 +118,9 @@ class DockablePanelFrame extends StatelessWidget {
                               panel.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
+                              style:
+                                  look?.titleStyle ??
+                                  Theme.of(context).textTheme.titleSmall,
                             ),
                           ),
                         ),
@@ -94,24 +128,20 @@ class DockablePanelFrame extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            key: ValueKey<String>('dockable_panel_collapse_${panel.id}'),
-            onPressed: onToggleCollapsed,
-            tooltip: _tooltip(
-              collapsed ? panel.expandLabel : panel.collapseLabel,
-            ),
-            iconSize: 16,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(collapsed ? Icons.expand_more : Icons.expand_less),
+          button(
+            collapsed
+                ? DockablePanelButton.expand
+                : DockablePanelButton.collapse,
+            'dockable_panel_collapse_${panel.id}',
+            collapsed ? panel.expandLabel : panel.collapseLabel,
+            onToggleCollapsed,
           ),
           if (active.onClose != null)
-            IconButton(
-              key: ValueKey<String>('dockable_panel_close_${active.id}'),
-              onPressed: active.onClose,
-              tooltip: _tooltip(active.closeLabel),
-              iconSize: 16,
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close),
+            button(
+              DockablePanelButton.close,
+              'dockable_panel_close_${active.id}',
+              active.closeLabel,
+              active.onClose!,
             ),
         ],
       ),
@@ -221,7 +251,7 @@ class DockablePanelFrame extends StatelessWidget {
     );
   }
 
-  Widget _tabStrip(BuildContext context) {
+  Widget _tabStrip(BuildContext context, DockableToolbarPanelThemeData? look) {
     final ThemeData theme = Theme.of(context);
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -242,37 +272,52 @@ class DockablePanelFrame extends StatelessWidget {
                       key: ValueKey<String>('dockable_panel_tab_${tab.id}'),
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onSelectTab(tab.id),
-                      child: Container(
-                        height: panelHeaderExtent,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              width: 2,
-                              color: tab.id == active.id
-                                  ? theme.colorScheme.primary
-                                  : Colors.transparent,
-                            ),
-                          ),
-                        ),
-                        child: Center(
-                          widthFactor: 1,
-                          child: Text(
-                            tab.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tab.id == active.id
-                                ? theme.textTheme.titleSmall
-                                : theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      ),
+                      child:
+                          look?.tabBuilder?.call(
+                            context,
+                            tab,
+                            tab.id == active.id,
+                          ) ??
+                          _tab(theme, look, tab),
                     ),
                   ),
                 ),
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _tab(
+    ThemeData theme,
+    DockableToolbarPanelThemeData? look,
+    DockablePanelEntry tab,
+  ) {
+    final bool selected = tab.id == active.id;
+    return Container(
+      height: look?.headerHeight ?? panelHeaderExtent,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            width: 2,
+            color: selected
+                ? look?.indicatorColor ?? theme.colorScheme.primary
+                : Colors.transparent,
+          ),
+        ),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          tab.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: selected
+              ? look?.selectedTabStyle ?? theme.textTheme.titleSmall
+              : look?.tabStyle ?? theme.textTheme.bodySmall,
+        ),
       ),
     );
   }
