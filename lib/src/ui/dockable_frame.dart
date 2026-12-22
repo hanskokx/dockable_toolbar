@@ -20,6 +20,7 @@ class DockableFrame extends StatelessWidget {
     required this.showTooltips,
     required this.ignoreContentPointer,
     this.handleLabel = '',
+    this.handle,
     this.floatingOrientationToggleKey,
     this.onFloatingToggleOrientation,
   });
@@ -30,6 +31,9 @@ class DockableFrame extends StatelessWidget {
 
   /// Read out for the grip by screen readers.
   final String handleLabel;
+
+  /// Shown in place of the grip dots, turned a quarter when vertical.
+  final Widget? handle;
   final ValueChanged<DragStartDetails> onPanStart;
   final ValueChanged<DragUpdateDetails> onPanUpdate;
   final VoidCallback onPanEnd;
@@ -94,31 +98,21 @@ class DockableFrame extends StatelessWidget {
         onPanStart: onPanStart,
         onPanUpdate: onPanUpdate,
         onPanEnd: (_) => onPanEnd(),
-        child: isHorizontal
-            ? Container(
-                width: gripHandleExtent,
-                margin: gripMargin,
-                alignment: Alignment.center,
-                child: ToolbarGripDots(
-                  axis: Axis.vertical,
+        child: Container(
+          width: isHorizontal ? gripHandleExtent : null,
+          height: isHorizontal ? null : gripHandleExtent,
+          margin: gripMargin,
+          alignment: Alignment.center,
+          child: handle == null
+              ? ToolbarGripDots(
+                  axis: isHorizontal ? Axis.vertical : Axis.horizontal,
                   color: gripColor,
                   spacing: gripTheme.dotSpacing!,
                   longExtent: gripTheme.dotLongExtent!,
                   shortExtent: gripTheme.dotShortExtent!,
-                ),
-              )
-            : Container(
-                height: gripHandleExtent,
-                margin: gripMargin,
-                alignment: Alignment.center,
-                child: ToolbarGripDots(
-                  axis: Axis.horizontal,
-                  color: gripColor,
-                  spacing: gripTheme.dotSpacing!,
-                  longExtent: gripTheme.dotLongExtent!,
-                  shortExtent: gripTheme.dotShortExtent!,
-                ),
-              ),
+                )
+              : RotatedBox(quarterTurns: isHorizontal ? 0 : 1, child: handle),
+        ),
       ),
     );
 

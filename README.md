@@ -84,6 +84,12 @@ longer than the surface scrolls.
 Held close to an edge (`dropTarget.thickness`, 24px), a toolbar takes its docked place there and the others make
 room, so where you see it is where it stays.
 
+A docked toolbar takes only the room it needs. With `expand: true` it takes
+what is left of its row or column, sharing it with others that expand.
+
+The grip shows a column of dots. Give `dragHandle` a widget to show that
+instead; it is turned a quarter on a vertical toolbar.
+
 ## Panels
 
 A `DockablePanelEntry` goes in the same list. Its `builder` is given a box to
@@ -180,6 +186,10 @@ const DockableToolbarThemeData(
   ),
 )
 ```
+
+An edge with something docked to it is filled from end to end in the docked
+background color. `DockableToolbarDockedThemeData.stripColor` changes that
+color, and `Colors.transparent` turns the fill off.
 
 ### Animation
 

@@ -58,6 +58,7 @@ class DockableToolbarDockedThemeData {
     this.border,
     this.padding,
     this.spacing,
+    this.stripColor,
   });
 
   final Color? backgroundColor;
@@ -71,6 +72,10 @@ class DockableToolbarDockedThemeData {
   /// The space between docked neighbors. Defaults to 4.
   final double? spacing;
 
+  /// The color an edge with a docked toolbar or panel is filled with, from end
+  /// to end. Defaults to the docked background color.
+  final Color? stripColor;
+
   DockableToolbarDockedThemeData merge(DockableToolbarDockedThemeData? other) =>
       DockableToolbarDockedThemeData(
         backgroundColor: other?.backgroundColor ?? backgroundColor,
@@ -78,6 +83,7 @@ class DockableToolbarDockedThemeData {
         border: other?.border ?? border,
         padding: other?.padding ?? padding,
         spacing: other?.spacing ?? spacing,
+        stripColor: other?.stripColor ?? stripColor,
       );
 
   static DockableToolbarDockedThemeData? lerp(
@@ -102,6 +108,7 @@ class DockableToolbarDockedThemeData {
       ),
       padding: EdgeInsets.lerp(a?.padding, b?.padding, t),
       spacing: lerpDouble(a?.spacing, b?.spacing, t),
+      stripColor: Color.lerp(a?.stripColor, b?.stripColor, t),
     );
   }
 }

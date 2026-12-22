@@ -20,6 +20,8 @@ class DockableToolbarEntry {
     this.showOrientationToggle = true,
     this.orientationToggleTooltip = '',
     this.dragHandleLabel = '',
+    this.dragHandle,
+    this.expand = false,
   });
 
   /// Stable identifier used to track placement state across rebuilds.
@@ -64,6 +66,15 @@ class DockableToolbarEntry {
 
   /// What screen readers call the grip the toolbar is dragged by.
   final String dragHandleLabel;
+
+  /// Shown in place of the grip's dots. It is drawn as given on a horizontal
+  /// toolbar and turned a quarter on a vertical one. Panels, which are dragged
+  /// by their title bar, have none.
+  final Widget? dragHandle;
+
+  /// Whether the toolbar, while docked, takes the room left in its row or
+  /// column, sharing it with others that do.
+  final bool expand;
 }
 
 /// A panel of a [DockableToolbarSurface], such as a list of layers: a titled box

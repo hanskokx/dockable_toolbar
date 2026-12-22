@@ -8,11 +8,15 @@ DockableToolbarEntry _entry(
   DockableToolbarDockEdge? edge,
   Offset offset = const Offset(100, 100),
   double length = 200,
+  bool expand = false,
+  Widget? dragHandle,
   ValueChanged<DockableToolbarPlacement>? onPlacementChanged,
 }) {
   return DockableToolbarEntry(
     id: id,
     dragHandleLabel: 'Move $id',
+    expand: expand,
+    dragHandle: dragHandle,
     onPlacementChanged: onPlacementChanged,
     initialPlacement: DockableToolbarPlacement(
       offset: offset,
@@ -65,6 +69,92 @@ Finder _grip(String id) =>
     find.byKey(ValueKey<String>('dockable_toolbar_handle_$id'));
 
 void main() {
+  testWidgets('a floating toolbar is over what is docked', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('a', offset: const Offset(600, 200)),
+      DockablePanelEntry(
+        id: 'p',
+        title: 'Panel',
+        initialPlacement: const DockableToolbarPlacement(
+          offset: Offset.zero,
+          orientation: DockableToolbarOrientation.vertical,
+          dockEdge: DockableToolbarDockEdge.right,
+        ),
+        builder: (_, _) => const SizedBox.expand(),
+      ),
+    ]);
+
+    expect(_grip('a').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('an expanding toolbar fills what its row has left', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('a', edge: DockableToolbarDockEdge.top, expand: true),
+      _entry('b', edge: DockableToolbarDockEdge.top),
+    ]);
+    final double width = tester
+        .getSize(find.byType(DockableToolbarSurface))
+        .width;
+    final double margin = _bar(tester, 'a').left;
+
+    expect(_bar(tester, 'b').right, moreOrLessEquals(width - margin));
+    expect(_bar(tester, 'a').width, greaterThan(_bar(tester, 'b').width));
+    expect(_bar(tester, 'a').top, _bar(tester, 'b').top);
+  });
+
+  testWidgets('expanding toolbars share a row, and fill a side', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('a', edge: DockableToolbarDockEdge.top, expand: true),
+      _entry('b', edge: DockableToolbarDockEdge.top, expand: true),
+      _entry('c', edge: DockableToolbarDockEdge.left, expand: true),
+    ]);
+
+    expect(_bar(tester, 'a').width, moreOrLessEquals(_bar(tester, 'b').width));
+    expect(
+      _bar(tester, 'c').bottom,
+      moreOrLessEquals(600 - _bar(tester, 'a').left),
+    );
+  });
+
+  testWidgets('a docked edge is filled from end to end', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('a', edge: DockableToolbarDockEdge.top),
+    ]);
+    expect(
+      find.byKey(const ValueKey<String>('dockable_toolbar_dock_strips_layer')),
+      paints..rect(rect: Rect.fromLTWH(0, 0, 800, _bar(tester, 'a').bottom)),
+    );
+  });
+
+  testWidgets('a custom drag handle replaces the dots, turned when vertical', (
+    WidgetTester tester,
+  ) async {
+    const Widget handle = SizedBox(
+      key: ValueKey<String>('handle'),
+      width: 6,
+      height: 14,
+    );
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('a', edge: DockableToolbarDockEdge.top, dragHandle: handle),
+    ]);
+    final Finder found = find.byKey(const ValueKey<String>('handle'));
+    expect(tester.getSize(found), const Size(6, 14));
+    expect(tester.widget<RotatedBox>(find.byType(RotatedBox)).quarterTurns, 0);
+
+    await _pump(tester, <DockableToolbarEntry>[
+      _entry('b', edge: DockableToolbarDockEdge.left, dragHandle: handle),
+    ]);
+    expect(tester.widget<RotatedBox>(find.byType(RotatedBox)).quarterTurns, 1);
+  });
+
   testWidgets('toolbars on one edge sit beside each other', (
     WidgetTester tester,
   ) async {
