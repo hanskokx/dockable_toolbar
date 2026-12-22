@@ -4,6 +4,7 @@ import 'dockable_toolbar_drop_target_theme.dart';
 import 'dockable_toolbar_frame_theme.dart';
 import 'dockable_toolbar_grip_theme.dart';
 import 'dockable_toolbar_orientation_toggle_theme.dart';
+import 'dockable_toolbar_panel_theme.dart';
 import 'dockable_toolbar_style_theme.dart';
 import 'dockable_toolbar_surface_theme.dart';
 
@@ -11,6 +12,7 @@ export 'dockable_toolbar_drop_target_theme.dart';
 export 'dockable_toolbar_frame_theme.dart';
 export 'dockable_toolbar_grip_theme.dart';
 export 'dockable_toolbar_orientation_toggle_theme.dart';
+export 'dockable_toolbar_panel_theme.dart';
 export 'dockable_toolbar_style_theme.dart';
 export 'dockable_toolbar_surface_theme.dart';
 
@@ -65,6 +67,7 @@ class DockableToolbarThemeData
     this.dropTarget,
     this.docked,
     this.floating,
+    this.panel,
     this.animationDuration,
     this.animationCurve,
   });
@@ -89,6 +92,9 @@ class DockableToolbarThemeData
 
   /// What differs while floating.
   final DockableToolbarFloatingThemeData? floating;
+
+  /// Panel title bars, tabs and buttons.
+  final DockableToolbarPanelThemeData? panel;
 
   /// How long things take to move to a new place, and to change between their
   /// docked and floating looks. [Duration.zero] turns animation off.
@@ -172,6 +178,7 @@ class DockableToolbarThemeData
     DockableToolbarDropTargetThemeData? dropTarget,
     DockableToolbarDockedThemeData? docked,
     DockableToolbarFloatingThemeData? floating,
+    DockableToolbarPanelThemeData? panel,
     Duration? animationDuration,
     Curve? animationCurve,
   }) {
@@ -183,6 +190,7 @@ class DockableToolbarThemeData
       dropTarget: dropTarget ?? this.dropTarget,
       docked: docked ?? this.docked,
       floating: floating ?? this.floating,
+      panel: panel ?? this.panel,
       animationDuration: animationDuration ?? this.animationDuration,
       animationCurve: animationCurve ?? this.animationCurve,
     );
@@ -209,6 +217,9 @@ class DockableToolbarThemeData
       ),
       floating: (floating ?? const DockableToolbarFloatingThemeData()).merge(
         other.floating,
+      ),
+      panel: (panel ?? const DockableToolbarPanelThemeData()).merge(
+        other.panel,
       ),
       animationDuration: other.animationDuration ?? animationDuration,
       animationCurve: other.animationCurve ?? animationCurve,
@@ -243,6 +254,7 @@ class DockableToolbarThemeData
         other.floating,
         t,
       ),
+      panel: DockableToolbarPanelThemeData.lerp(panel, other.panel, t),
       animationDuration: t < 0.5 ? animationDuration : other.animationDuration,
       animationCurve: t < 0.5 ? animationCurve : other.animationCurve,
     );

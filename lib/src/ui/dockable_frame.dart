@@ -1,4 +1,5 @@
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/dockable_toolbar_theme.dart';
@@ -116,9 +117,18 @@ class DockableFrame extends StatelessWidget {
       ),
     );
 
-    final Widget grip = handleLabel.isEmpty
+    final Widget labeled = handleLabel.isEmpty
         ? gripArea
         : Semantics(label: handleLabel, child: gripArea);
+    final bool reveals =
+        !isFloating && (theme.docked?.hideGripUntilHover ?? false);
+    final Widget grip = _GripFade(
+      reveals: reveals,
+      duration: MediaQuery.maybeDisableAnimationsOf(context) ?? false
+          ? Duration.zero
+          : theme.animationDuration!,
+      child: labeled,
+    );
 
     final bool showToggle =
         isFloating &&
@@ -184,7 +194,7 @@ class DockableFrame extends StatelessWidget {
     );
 
     // Blends from the docked look to the floating one and back.
-    return TweenAnimationBuilder<Decoration>(
+    final Widget frame = TweenAnimationBuilder<Decoration>(
       tween: DecorationTween(
         end: BoxDecoration(
           color: frameColor,
@@ -261,6 +271,74 @@ class DockableFrame extends StatelessWidget {
               ),
         ],
       ),
+    );
+    return _HoverRegion(child: frame);
+  }
+}
+
+/// Tells the grip below it whether the pointer is over the toolbar.
+class _HoverRegion extends StatefulWidget {
+  const _HoverRegion({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HoverRegion> createState() => _HoverRegionState();
+}
+
+class _HoverRegionState extends State<_HoverRegion> {
+  final ValueNotifier<bool> _hovered = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => _hovered.value = true,
+    onExit: (_) => _hovered.value = false,
+    child: _Hovered(notifier: _hovered, child: widget.child),
+  );
+}
+
+class _Hovered extends InheritedNotifier<ValueNotifier<bool>> {
+  const _Hovered({required super.notifier, required super.child});
+}
+
+/// Fades [child] out while [reveals] and the pointer is elsewhere. Without a
+/// mouse there is no hover, so it stays.
+class _GripFade extends StatelessWidget {
+  const _GripFade({
+    required this.reveals,
+    required this.duration,
+    required this.child,
+  });
+
+  final bool reveals;
+  final Duration duration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hovered = context
+        .dependOnInheritedWidgetOfExactType<_Hovered>()!
+        .notifier!
+        .value;
+    return ListenableBuilder(
+      listenable: RendererBinding.instance.mouseTracker,
+      builder: (BuildContext context, Widget? child) => AnimatedOpacity(
+        opacity:
+            !reveals ||
+                hovered ||
+                !RendererBinding.instance.mouseTracker.mouseIsConnected
+            ? 1
+            : 0,
+        duration: duration,
+        child: child,
+      ),
+      child: child,
     );
   }
 }

@@ -19,6 +19,10 @@ class DockableToolbarPlacement {
     this.dockIndex = 0,
     this.size,
     this.collapsed = false,
+    this.flex,
+    this.tabOf,
+    this.tabIndex = 0,
+    this.activeTab,
   });
 
   /// Reads what [toJson] wrote, or returns null when [json] isn't that.
@@ -41,6 +45,22 @@ class DockableToolbarPlacement {
             ? Size(width.toDouble(), height.toDouble())
             : null,
         collapsed: json['collapsed'] == true,
+        flex: switch (json['flex']) {
+          final num flex => flex.toDouble(),
+          _ => null,
+        },
+        tabOf: switch (json['tabOf']) {
+          final String id => id,
+          _ => null,
+        },
+        tabIndex: switch (json['tabIndex']) {
+          final int tab => tab,
+          _ => 0,
+        },
+        activeTab: switch (json['activeTab']) {
+          final String id => id,
+          _ => null,
+        },
         offset: Offset(x.toDouble(), y.toDouble()),
         orientation: parsed,
         dockEdge: DockableToolbarDockEdge.values.asNameMap()[json['dockEdge']],
@@ -59,6 +79,10 @@ class DockableToolbarPlacement {
     'width': ?size?.width,
     'height': ?size?.height,
     if (collapsed) 'collapsed': true,
+    'flex': ?flex,
+    'tabOf': ?tabOf,
+    if (tabIndex != 0) 'tabIndex': tabIndex,
+    'activeTab': ?activeTab,
   };
 
   /// Top-left offset relative to the surface when the toolbar is floating.
@@ -88,12 +112,27 @@ class DockableToolbarPlacement {
   /// Whether a panel shows only its title bar.
   final bool collapsed;
 
+  /// A docked panel's share of its column's height, against the others in it.
+  /// Null until the user drags a divider.
+  final double? flex;
+
+  /// The id of the panel this one is a tab of, or null when it stands alone.
+  /// A tab takes its place, size and collapsed state from that panel.
+  final String? tabOf;
+
+  /// Where among the tabs of [tabOf] it sits, lowest first.
+  final int tabIndex;
+
+  /// The id of the tab a panel with tabs shows. Null shows the panel itself.
+  final String? activeTab;
+
   /// Whether this placement represents a docked (edge-snapped) toolbar.
   bool get isDocked => dockEdge != null;
 
   /// Returns a copy with the provided fields replaced.
   ///
-  /// Pass [clearDock] as `true` to reset [dockEdge] to `null`.
+  /// Pass [clearDock] as `true` to reset [dockEdge] to `null`, and [clearTab]
+  /// to reset [tabOf].
   DockableToolbarPlacement copyWith({
     Offset? offset,
     DockableToolbarOrientation? orientation,
@@ -103,6 +142,11 @@ class DockableToolbarPlacement {
     Size? size,
     bool? collapsed,
     bool clearDock = false,
+    double? flex,
+    String? tabOf,
+    int? tabIndex,
+    String? activeTab,
+    bool clearTab = false,
   }) {
     return DockableToolbarPlacement(
       offset: offset ?? this.offset,
@@ -112,6 +156,10 @@ class DockableToolbarPlacement {
       dockIndex: dockIndex ?? this.dockIndex,
       size: size ?? this.size,
       collapsed: collapsed ?? this.collapsed,
+      flex: flex ?? this.flex,
+      tabOf: clearTab ? null : (tabOf ?? this.tabOf),
+      tabIndex: clearTab ? 0 : (tabIndex ?? this.tabIndex),
+      activeTab: activeTab ?? this.activeTab,
     );
   }
 
@@ -127,7 +175,11 @@ class DockableToolbarPlacement {
         other.dockLane == dockLane &&
         other.dockIndex == dockIndex &&
         other.size == size &&
-        other.collapsed == collapsed;
+        other.collapsed == collapsed &&
+        other.flex == flex &&
+        other.tabOf == tabOf &&
+        other.tabIndex == tabIndex &&
+        other.activeTab == activeTab;
   }
 
   @override
@@ -139,5 +191,9 @@ class DockableToolbarPlacement {
     dockIndex,
     size,
     collapsed,
+    flex,
+    tabOf,
+    tabIndex,
+    activeTab,
   );
 }

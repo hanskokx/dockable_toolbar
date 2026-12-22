@@ -1,6 +1,6 @@
 # dockable_toolbar
 
-![Toolbars and panels being dragged, docked, resized and reset](doc/demo.gif)
+![Toolbars and panels being docked and resized, and panels being tabbed, reordered and torn off](doc/demo.gif)
 
 Toolbars and panels for Flutter that can be dragged about, docked to the edges
 and put back where they were, like the ones in an image editor.
@@ -105,10 +105,16 @@ fill.
 | --- | --- |
 | `title` | Shown in the title bar, which is what drags the panel. |
 | `initialSize`, `minSize` | Its size, and how small it can be made. |
+| `contentHeight` | The room its content needs. A shorter panel scrolls it. |
 | `onClose` | Adds a close button. Close the panel by leaving it out of the list. |
 | `closeLabel`, `collapseLabel`, `expandLabel` | Tooltips of the buttons. |
 
 - Panels docked to one side share its height, inside any toolbars docked there.
+  With `resizablePanels: true` on the surface, drag the divider between two to
+  change their shares.
+- With `tabbedPanels: true`, drop a panel on another's title bar to make it a tab
+  there, at the place a line marks. Anywhere else it docks or floats. Drag a tab away to make it a panel
+  again.
 - Over a column, a highlight shows the room a panel will take, and a line shows
   which neighbors it goes between. That order is part of the placement.
 - Drag the inner edge of a docked column to change its width, or the corner of a
@@ -132,6 +138,21 @@ initialPlacement:
 ```
 
 `fromJson` returns null for anything `toJson` didn't write.
+
+## Docking callbacks
+
+`onDocked` is told the edge an entry has come to be docked to, and `onUndocked`
+that it floats again. They say nothing about where an entry starts, and nothing
+while it is being dragged.
+
+```dart
+DockableToolbarEntry(
+  id: 'tools',
+  onDocked: (edge) => log('docked $edge'),
+  onUndocked: () => log('floating'),
+  builder: (context, orientation) => MyTools(orientation: orientation),
+)
+```
 
 ## Moving things from code
 
@@ -196,6 +217,28 @@ const DockableToolbarThemeData(
 An edge with something docked to it is filled from end to end in the docked
 background color. `DockableToolbarDockedThemeData.stripColor` changes that
 color, and `Colors.transparent` turns the fill off.
+
+With `hideGripUntilHover: true`, a docked toolbar's grip fades in while the
+pointer is over the toolbar, where there is a mouse. Docked
+panels and toolbars have no outline unless `docked.border` sets one.
+
+### Panel title bars and tabs
+
+`panel` styles a panel's title bar: `headerHeight`, `headerColor`,
+`titleStyle`, `tabStyle`, `selectedTabStyle`, `indicatorColor` and `iconColor`.
+To use your app's own widgets, give it builders. The package still handles
+tapping and dragging the tabs.
+
+```dart
+DockableToolbarThemeData(
+  panel: DockableToolbarPanelThemeData(
+    tabBuilder: (context, panel, selected) =>
+        MyTab(panel.title, selected: selected),
+    buttonBuilder: (context, button, label, onPressed) =>
+        MyIconButton(button, tooltip: label, onPressed: onPressed),
+  ),
+)
+```
 
 ### Animation
 

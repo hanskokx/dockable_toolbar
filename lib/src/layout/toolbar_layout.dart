@@ -92,6 +92,10 @@ class ToolbarSlot {
 
   /// The placement the host was last told of.
   DockableToolbarPlacement reported;
+
+  /// The edge the host was last told of, once [edgeKnown].
+  DockableToolbarDockEdge? reportedEdge;
+  bool edgeKnown = false;
   FloatingAnchor? anchor;
 
   /// As of the last layout.
@@ -133,6 +137,62 @@ class ToolbarDrag {
   /// goes between. Both are set by layout.
   Rect? highlight;
   Rect? insertion;
+
+  /// The panel it becomes a tab of if let go now.
+  String? tabTarget;
+
+  /// Where among that panel's tabs it lands.
+  int tabIndex = 0;
+
+  /// That panel's title bar, and the line where the tab goes in.
+  Rect? tabBar;
+  Rect? tabLine;
+}
+
+/// The height of a panel's title bar.
+const double panelHeaderExtent = 32;
+
+/// Splits [available] between panels: by [flex] where the user has set any,
+/// else evenly, save that each gets what it [needs] while all of those fit.
+List<double> shareHeights(
+  double available,
+  List<double?> flex,
+  List<double> needs,
+) {
+  final int count = flex.length;
+  final Iterable<double> set = flex.nonNulls;
+  if (set.isNotEmpty) {
+    final double mean = set.reduce((double a, double b) => a + b) / set.length;
+    final List<double> weights = <double>[
+      for (final double? weight in flex) weight ?? mean,
+    ];
+    final double total = weights.reduce((double a, double b) => a + b);
+    return <double>[
+      for (final double weight in weights)
+        total > 0 ? available * weight / total : available / count,
+    ];
+  }
+  final List<double?> heights = List<double?>.filled(count, null);
+  double left = available;
+  int open = count;
+  if (needs.fold(0.0, (double a, double b) => a + b) <= available) {
+    bool again = true;
+    while (again && open > 0) {
+      again = false;
+      final double share = left / open;
+      for (int i = 0; i < count; i++) {
+        if (heights[i] != null || needs[i] <= share) continue;
+        heights[i] = needs[i];
+        left -= needs[i];
+        open--;
+        again = true;
+      }
+    }
+  }
+  return <double>[
+    for (final double? height in heights)
+      height ?? math.max(0, left / math.max(1, open)),
+  ];
 }
 
 /// The ids docked to [edge], in the order they sit, leaving out [skip].
@@ -178,6 +238,7 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
     required this.expanding,
     required this.strips,
     required this.panels,
+    required this.needs,
     required this.slots,
     required this.drag,
     required this.padding,
@@ -201,6 +262,9 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
 
   /// The ids among [ids] that are panels, with the size each starts with.
   final Map<String, Size> panels;
+
+  /// The height each panel needs for its content to be whole, 0 if any will do.
+  final Map<String, double> needs;
   final Map<String, ToolbarSlot> slots;
   final ToolbarDrag? drag;
   final EdgeInsets padding;
@@ -313,6 +377,12 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
     drag
       ..highlight = null
       ..insertion = null;
+    if (drag.tabTarget != null) {
+      drag
+        ..highlight = drag.tabBar
+        ..insertion = drag.tabLine;
+      return;
+    }
     final DockableToolbarDockEdge? edge = drag.target;
     if (edge == null) return;
     if (_snaps(drag.id)) {
@@ -401,15 +471,27 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
       );
       taken += sizes[id]!.height;
     }
-    final int open = docked.length - sizes.length;
-    final double height = open == 0
-        ? 0
-        : math.max(0, (area.height - taken) / open);
+    final List<String> open = <String>[
+      for (final String id in docked)
+        if (!sizes.containsKey(id)) id,
+    ];
+    final Map<String, double> heights = open.isEmpty
+        ? const <String, double>{}
+        : Map<String, double>.fromIterables(
+            open,
+            shareHeights(
+              math.max(0, area.height - taken),
+              <double?>[
+                for (final String id in open) slots[id]!.placement.flex,
+              ],
+              <double>[for (final String id in open) needs[id] ?? 0],
+            ),
+          );
     double y = area.top;
     for (final String id in docked) {
       final Size size = sizes[id] ??= layoutChild(
         toolbarLayoutId(id),
-        BoxConstraints.tight(Size(width, height)),
+        BoxConstraints.tight(Size(width, heights[id]!)),
       );
       final Offset topLeft = Offset(
         edge == DockableToolbarDockEdge.left ? area.left : area.right - width,
