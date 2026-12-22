@@ -136,6 +136,13 @@ class ToolbarDrag {
 
   /// The panel it becomes a tab of if let go now.
   String? tabTarget;
+
+  /// Where among that panel's tabs it lands.
+  int tabIndex = 0;
+
+  /// That panel's title bar, and the line where the tab goes in.
+  Rect? tabBar;
+  Rect? tabLine;
 }
 
 /// The height of a panel's title bar.
@@ -366,9 +373,10 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
     drag
       ..highlight = null
       ..insertion = null;
-    final String? tabTarget = drag.tabTarget;
-    if (tabTarget != null) {
-      drag.highlight = slots[tabTarget]!.topLeft & slots[tabTarget]!.size;
+    if (drag.tabTarget != null) {
+      drag
+        ..highlight = drag.tabBar
+        ..insertion = drag.tabLine;
       return;
     }
     final DockableToolbarDockEdge? edge = drag.target;

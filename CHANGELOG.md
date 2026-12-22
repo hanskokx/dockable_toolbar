@@ -1,7 +1,7 @@
 ## 1.2.0
 
-- `DockableToolbarSurface.tabbedPanels`: drop a panel on the middle of another
-  to tab them together, and drag a tab away to make it a panel again.
+- `DockableToolbarSurface.tabbedPanels`: drop a panel on another's title bar
+  to tab them together, at the place a line marks, and drag a tab away to make it a panel again.
 - `DockableToolbarSurface.resizablePanels`: drag the divider between two docked
   panels to resize them.
 - `DockablePanelEntry.contentHeight` says how much room a panel's content needs.

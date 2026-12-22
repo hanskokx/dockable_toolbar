@@ -112,8 +112,8 @@ fill.
 - Panels docked to one side share its height, inside any toolbars docked there.
   With `resizablePanels: true` on the surface, drag the divider between two to
   change their shares.
-- With `tabbedPanels: true`, drop a panel on the middle of another to make it a tab there, or near the top
-  or bottom edge to dock it before or after. Drag a tab away to make it a panel
+- With `tabbedPanels: true`, drop a panel on another's title bar to make it a tab
+  there, at the place a line marks. Anywhere else it docks or floats. Drag a tab away to make it a panel
   again.
 - Over a column, a highlight shows the room a panel will take, and a line shows
   which neighbors it goes between. That order is part of the placement.

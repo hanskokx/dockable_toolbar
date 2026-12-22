@@ -14,6 +14,7 @@ class DockablePanelFrame extends StatelessWidget {
     required this.panel,
     required this.tabs,
     required this.active,
+    required this.tabKey,
     required this.onSelectTab,
     required this.onTabPointerDown,
     required this.onSplitStart,
@@ -35,6 +36,9 @@ class DockablePanelFrame extends StatelessWidget {
 
   /// The tab shown.
   final DockablePanelEntry active;
+
+  /// Marks each tab, or the lone title, for the surface to measure.
+  final GlobalKey Function(String id) tabKey;
   final ValueChanged<String> onSelectTab;
   final void Function(String id, PointerDownEvent event) onTabPointerDown;
 
@@ -115,6 +119,7 @@ class DockablePanelFrame extends StatelessWidget {
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: Text(
+                              key: tabKey(panel.id),
                               panel.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -261,6 +266,7 @@ class DockablePanelFrame extends StatelessWidget {
           for (final DockablePanelEntry tab in tabs)
             Flexible(
               child: Listener(
+                key: tabKey(tab.id),
                 onPointerDown: (PointerDownEvent event) =>
                     onTabPointerDown(tab.id, event),
                 child: Semantics(

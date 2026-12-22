@@ -87,6 +87,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
   double get _headerHeight =>
       DockableToolbarTheme.of(context).panel?.headerHeight ?? panelHeaderExtent;
 
+  /// On each panel's tab, or title, to find where another lands among them.
+  final Map<String, GlobalKey> _tabKeys = <String, GlobalKey>{};
+
+  GlobalKey _tabKey(String id) => _tabKeys.putIfAbsent(id, GlobalKey.new);
+
   /// The tab last pressed. Its drag is recognized here, since the tab itself
   /// goes away when it is torn off.
   String? _pressedTab;
@@ -246,8 +251,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     }
   }
 
-  /// Makes [id] and its tabs tabs of [host], showing what [id] showed.
-  void _join(String id, String host) {
+  /// Puts [id] and its tabs among the tabs of [host], [at] that position,
+  /// showing what [id] showed. The first of the tabs has the panel's place.
+  void _join(String id, String host, int at) {
     final List<String> moved = <String>[
       id,
       for (final DockablePanelEntry member in _members(id)) member.id,
@@ -255,22 +261,76 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     final String active = moved.contains(_slots[id]!.placement.activeTab)
         ? _slots[id]!.placement.activeTab!
         : id;
-    int index = _members(host).fold(
-      0,
-      (int last, DockablePanelEntry member) =>
-          math.max(last, _slots[member.id]!.placement.tabIndex),
+    final List<String> order = <String>[
+      host,
+      for (final DockablePanelEntry member in _members(host)) member.id,
+    ];
+    order.insertAll(math.min(at, order.length), moved);
+
+    final ToolbarSlot from = _slots[host]!;
+    final String first = order.first;
+    final DockableToolbarPlacement place = from.placement.copyWith(
+      clearTab: true,
+      activeTab: active,
+      collapsed: false,
     );
-    for (final String tab in moved) {
+    _slots[first]!
+      ..placement = place
+      ..anchor = null
+      ..topLeft = from.topLeft
+      ..size = from.size
+      ..depth = from.depth;
+    for (final (int index, String tab) in order.indexed.skip(1)) {
       _slots[tab]!.placement = _slots[tab]!.placement.copyWith(
         clearDock: true,
         dockLane: 0,
-        tabOf: host,
-        tabIndex: ++index,
+        tabOf: first,
+        tabIndex: index,
       );
     }
-    _slots[host]!.placement = _slots[host]!.placement.copyWith(
-      activeTab: active,
-      collapsed: false,
+  }
+
+  /// Sets where among the tabs of [host] a panel dropped at [pointer] lands.
+  void _aimTab(ToolbarDrag drag, String host, Offset pointer) {
+    final ToolbarSlot slot = _slots[host]!;
+    final Rect bar = slot.topLeft & Size(slot.size.width, _headerHeight);
+    final bool leftToRight = Directionality.of(context) == TextDirection.ltr;
+    final List<Rect> tabs = <Rect>[
+      for (final String id in <String>[
+        host,
+        for (final DockablePanelEntry member in _members(host)) member.id,
+      ])
+        if (_tabKeys[id]?.currentContext?.findRenderObject()
+            case final RenderBox box)
+          _local(box.localToGlobal(Offset.zero)) & box.size,
+    ];
+    final int index = tabs
+        .where(
+          (Rect tab) => leftToRight
+              ? tab.center.dx < pointer.dx
+              : tab.center.dx > pointer.dx,
+        )
+        .length;
+    drag
+      ..tabIndex = index
+      ..tabBar = bar
+      ..tabLine = null;
+    if (tabs.isEmpty) return;
+    final double x = index == 0
+        ? (leftToRight ? tabs.first.left : tabs.first.right)
+        : index == tabs.length
+        ? (leftToRight ? tabs.last.right : tabs.last.left)
+        : (tabs[index - 1].center.dx +
+                  tabs[index].center.dx +
+                  (leftToRight ? 1 : -1) *
+                      (tabs[index - 1].width - tabs[index].width) /
+                      2) /
+              2;
+    drag.tabLine = Rect.fromLTWH(
+      x.clamp(bar.left, bar.right - 3),
+      bar.top + 4,
+      3,
+      bar.height - 8,
     );
   }
 
@@ -312,21 +372,17 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     setState(() => slot.placement = slot.placement.copyWith(activeTab: id));
   }
 
-  /// The panel under [pointer] that the dragged [id] would join as a tab: the
-  /// topmost whose middle the pointer is in. Its top and bottom edges are left
-  /// for docking before or after it.
+  /// The panel whose title bar is under [pointer], which the dragged [id]
+  /// would join as a tab: the topmost, where they overlap.
   String? _tabUnder(Offset pointer, String id) {
     String? found;
     int depth = -1;
     for (final DockableToolbarEntry entry in _shown) {
       if (entry is! DockablePanelEntry || entry.id == id) continue;
       final ToolbarSlot slot = _slots[entry.id]!;
-      final Rect rect = slot.topLeft & slot.size;
+      final Rect bar = slot.topLeft & Size(slot.size.width, _headerHeight);
       final int over = slot.placement.isDocked ? 0 : slot.depth + 1;
-      if (over > depth &&
-          rect.contains(pointer) &&
-          pointer.dy - rect.top > 10 &&
-          rect.bottom - pointer.dy > math.min(48, rect.height / 4)) {
+      if (over > depth && bar.contains(pointer)) {
         found = entry.id;
         depth = over;
       }
@@ -492,6 +548,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       _slots[drag.id]!.from = null;
     }
     setState(() {
+      if (tab != null) _aimTab(drag, tab, pointer);
       drag
         ..tabTarget = tab
         ..pointer = pointer
@@ -576,7 +633,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       setState(() {
         _drag = null;
         slot.anchor = null;
-        _join(drag.id, tabTarget);
+        _join(drag.id, tabTarget, drag.tabIndex);
       });
       return;
     }
@@ -730,6 +787,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
         (DockablePanelEntry tab) => tab.id == slot.placement.activeTab,
         orElse: () => host,
       ),
+      tabKey: _tabKey,
       onSelectTab: (String id) => _selectTab(host.id, id),
       onTabPointerDown: (String id, PointerDownEvent event) {
         _pressedTab = id;
@@ -840,6 +898,27 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     }
     floating.sort(((int, Widget) a, (int, Widget) b) => a.$1.compareTo(b.$1));
 
+    final Widget targets = LayoutId(
+      key: const ValueKey<String>('dockable_toolbar_drop_targets_layer'),
+      id: targetsLayoutId,
+      child: IgnorePointer(
+        child: CustomPaint(
+          painter: drag?.target == null && drag?.tabTarget == null
+              ? null
+              : DropTargetsPainter(
+                  drag: drag!,
+                  color:
+                      theme.dropTarget!.color!.resolve(<WidgetState>{
+                        WidgetState.dragged,
+                        WidgetState.selected,
+                      }) ??
+                      const Color(0x00000000),
+                  radius: theme.dropTarget!.radius!,
+                ),
+        ),
+      ),
+    );
+
     return CustomMultiChildLayout(
       delegate: ToolbarLayoutDelegate(
         ids: <String>[for (final DockableToolbarEntry entry in shown) entry.id],
@@ -897,27 +976,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
         ),
         ...bars,
         for (final (int _, Widget over) in floating) over,
-        LayoutId(
-          key: const ValueKey<String>('dockable_toolbar_drop_targets_layer'),
-          id: targetsLayoutId,
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: drag?.target == null && drag?.tabTarget == null
-                  ? null
-                  : DropTargetsPainter(
-                      drag: drag!,
-                      color:
-                          theme.dropTarget!.color!.resolve(<WidgetState>{
-                            WidgetState.dragged,
-                            WidgetState.selected,
-                          }) ??
-                          const Color(0x00000000),
-                      radius: theme.dropTarget!.radius!,
-                    ),
-            ),
-          ),
-        ),
+        if (drag?.tabTarget == null) targets,
         ?dragged,
+        if (drag?.tabTarget != null) targets,
       ],
     );
   }

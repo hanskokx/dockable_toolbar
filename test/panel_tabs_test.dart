@@ -83,7 +83,7 @@ void main() {
     await _drag(
       tester,
       _key('dockable_toolbar_handle_b'),
-      _rect(tester, 'a').center,
+      _rect(tester, 'a').topCenter + const Offset(0, 16),
     );
 
     expect(_key('dockable_toolbar_positioned_b'), findsNothing);
@@ -288,5 +288,56 @@ void main() {
     expect(_key('dockable_toolbar_positioned_b'), findsOneWidget);
     expect(_key('dockable_panel_tab_b'), findsNothing);
     expect(_saved['b']!.tabOf, isNull);
+  });
+
+  testWidgets('a panel goes in where it is dropped among the tabs', (
+    WidgetTester tester,
+  ) async {
+    final List<DockableToolbarEntry> panels = <DockableToolbarEntry>[
+      _panel('aaaa'),
+      _panel('bbbb', edge: null, tabOf: 'aaaa'),
+      _panel('cccc', edge: null, offset: const Offset(100, 100)),
+    ];
+    for (final (String before, List<String> order) in <(String, List<String>)>[
+      ('aaaa', <String>['cccc', 'aaaa', 'bbbb']),
+      ('bbbb', <String>['aaaa', 'cccc', 'bbbb']),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, panels);
+      final Rect where = tester.getRect(_key('dockable_panel_tab_$before'));
+      final Rect group = _rect(tester, 'aaaa');
+
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(_key('dockable_toolbar_handle_cccc')),
+      );
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      await gesture.moveTo(where.centerLeft + const Offset(4, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final List<double> lefts = <double>[
+        for (final String id in order)
+          tester.getRect(_key('dockable_panel_tab_$id')).left,
+      ];
+      expect(lefts, <double>[...lefts]..sort(), reason: 'before $before');
+      expect(_rect(tester, order.first), group);
+    }
+  });
+
+  testWidgets('dropped below a title bar, a panel docks instead', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[_panel('a'), _panel('b')]);
+
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      _rect(tester, 'a').topCenter + const Offset(0, 60),
+    );
+
+    expect(_key('dockable_toolbar_positioned_b'), findsOneWidget);
+    expect(_rect(tester, 'b').top, lessThan(_rect(tester, 'a').top));
   });
 }
