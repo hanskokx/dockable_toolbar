@@ -10,6 +10,7 @@
   grip fades in while the pointer is over the toolbar.
 - `DockableToolbarPlacement` has new `flex`, `tabOf`, `tabIndex` and `activeTab`
   fields, saved with the rest.
+- `onDocked` and `onUndocked` on an entry.
 - `DockableToolbarThemeData.panel` styles panel title bars and tabs, and can
   draw the tabs and buttons with your own widgets.
 

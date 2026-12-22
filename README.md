@@ -139,6 +139,21 @@ initialPlacement:
 
 `fromJson` returns null for anything `toJson` didn't write.
 
+## Docking callbacks
+
+`onDocked` is told the edge an entry has come to be docked to, and `onUndocked`
+that it floats again. They say nothing about where an entry starts, and nothing
+while it is being dragged.
+
+```dart
+DockableToolbarEntry(
+  id: 'tools',
+  onDocked: (edge) => log('docked $edge'),
+  onUndocked: () => log('floating'),
+  builder: (context, orientation) => MyTools(orientation: orientation),
+)
+```
+
 ## Moving things from code
 
 `initialPlacement` only applies when an id first appears. To move something that

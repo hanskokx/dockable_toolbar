@@ -16,7 +16,10 @@ DockablePanelEntry _panel(
   String? tabOf,
   double? contentHeight,
   VoidCallback? onClose,
+  List<String>? log,
 }) => DockablePanelEntry(
+  onDocked: (DockableToolbarDockEdge edge) => log?.add('$id ${edge.name}'),
+  onUndocked: () => log?.add('$id floats'),
   id: id,
   title: id,
   contentHeight: contentHeight,
@@ -339,5 +342,50 @@ void main() {
 
     expect(_key('dockable_toolbar_positioned_b'), findsOneWidget);
     expect(_rect(tester, 'b').top, lessThan(_rect(tester, 'a').top));
+  });
+
+  testWidgets('docking and undocking are told once each', (
+    WidgetTester tester,
+  ) async {
+    final List<String> log = <String>[];
+    await _pump(tester, <DockableToolbarEntry>[
+      _panel('a', log: log),
+      _panel('b', edge: null, offset: const Offset(100, 100), log: log),
+    ]);
+    // Where things start is no news.
+    expect(log, isEmpty);
+
+    // Into the column, below the other one.
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      _rect(tester, 'a').bottomCenter - const Offset(0, 60),
+    );
+    expect(log, <String>['b right']);
+
+    // Put back where it was: nothing to tell.
+    log.clear();
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      _rect(tester, 'a').bottomCenter - const Offset(0, 60),
+    );
+    expect(log, isEmpty);
+
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      const Offset(200, 200),
+    );
+    expect(log, <String>['b floats']);
+
+    // A tab of a docked panel is docked with it.
+    log.clear();
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      _rect(tester, 'a').topCenter + const Offset(0, 16),
+    );
+    expect(log, <String>['b right']);
   });
 }

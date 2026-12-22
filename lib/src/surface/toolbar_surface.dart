@@ -474,13 +474,34 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     for (final DockableToolbarEntry entry in widget.toolbars) {
       final ToolbarSlot? slot = _slots[entry.id];
       if (slot == null || _drag?.id == entry.id) continue;
-      if (slot.placement == slot.reported) continue;
-      slot.reported = slot.placement;
-      entry.onPlacementChanged?.call(slot.placement);
+      if (slot.placement != slot.reported) {
+        slot.reported = slot.placement;
+        entry.onPlacementChanged?.call(slot.placement);
+      }
+      _reportEdge(entry, slot);
     }
     if (_insets != _reportedInsets) {
       _reportedInsets = _insets;
       widget.onDockedInsetsChanged?.call(_insets);
+    }
+  }
+
+  void _reportEdge(DockableToolbarEntry entry, ToolbarSlot slot) {
+    // A tab is docked where the panel holding it is.
+    final String? host = _hostOf(entry);
+    if (host != null && host == _drag?.id) return;
+    final DockableToolbarDockEdge? edge =
+        _slots[host ?? entry.id]!.placement.dockEdge;
+    final bool known = slot.edgeKnown;
+    final DockableToolbarDockEdge? before = slot.reportedEdge;
+    slot
+      ..edgeKnown = true
+      ..reportedEdge = edge;
+    if (!known || edge == before) return;
+    if (edge == null) {
+      entry.onUndocked?.call();
+    } else {
+      entry.onDocked?.call(edge);
     }
   }
 

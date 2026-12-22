@@ -17,6 +17,8 @@ class DockableToolbarEntry {
       orientation: DockableToolbarOrientation.horizontal,
     ),
     this.onPlacementChanged,
+    this.onDocked,
+    this.onUndocked,
     this.showOrientationToggle = true,
     this.orientationToggleTooltip = '',
     this.dragHandleLabel = '',
@@ -55,6 +57,14 @@ class DockableToolbarEntry {
 
   /// Called whenever the toolbar's placement changes (drag, dock, resize).
   final ValueChanged<DockableToolbarPlacement>? onPlacementChanged;
+
+  /// Called when this comes to be docked to an edge: dropped there, moved by a
+  /// controller, or joining a docked panel as a tab. Not for one that starts
+  /// there, nor when it is picked up and put back on the same edge.
+  final ValueChanged<DockableToolbarDockEdge>? onDocked;
+
+  /// Called when this comes to float after having been docked.
+  final VoidCallback? onUndocked;
 
   /// Whether to show a floating orientation toggle button on this toolbar.
   ///
@@ -99,6 +109,8 @@ class DockablePanelEntry extends DockableToolbarEntry {
       orientation: DockableToolbarOrientation.vertical,
     ),
     super.onPlacementChanged,
+    super.onDocked,
+    super.onUndocked,
     super.dragHandleLabel,
     this.initialSize = const Size(260, 280),
     this.minSize = const Size(180, 120),

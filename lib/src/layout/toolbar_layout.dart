@@ -92,6 +92,10 @@ class ToolbarSlot {
 
   /// The placement the host was last told of.
   DockableToolbarPlacement reported;
+
+  /// The edge the host was last told of, once [edgeKnown].
+  DockableToolbarDockEdge? reportedEdge;
+  bool edgeKnown = false;
   FloatingAnchor? anchor;
 
   /// As of the last layout.
