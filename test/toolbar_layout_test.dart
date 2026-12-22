@@ -69,6 +69,92 @@ Finder _grip(String id) =>
     find.byKey(ValueKey<String>('dockable_toolbar_handle_$id'));
 
 void main() {
+  for (final DockableToolbarDockEdge edge in DockableToolbarDockEdge.values) {
+    testWidgets('a drop on the ${edge.name} edge lands before or after what is '
+        'there', (WidgetTester tester) async {
+      final bool horizontal =
+          edge == DockableToolbarDockEdge.top ||
+          edge == DockableToolbarDockEdge.bottom;
+      for (final bool before in <bool>[true, false]) {
+        DockableToolbarPlacement? last;
+        await tester.pumpWidget(const SizedBox());
+        await _pump(tester, <DockableToolbarEntry>[
+          _entry('a', edge: edge, length: 150),
+          _entry(
+            'b',
+            offset: const Offset(300, 250),
+            length: 150,
+            onPlacementChanged: (DockableToolbarPlacement p) => last = p,
+          ),
+        ]);
+        final Rect a = _bar(tester, 'a');
+        final Offset end = horizontal
+            ? Offset(before ? a.left + 2 : a.right + 100, a.center.dy)
+            : Offset(a.center.dx, before ? a.top + 2 : a.bottom + 100);
+
+        final TestGesture gesture = await tester.startGesture(
+          tester.getCenter(_grip('b')),
+        );
+        await gesture.moveTo(const Offset(400, 300));
+        await tester.pump();
+        await gesture.moveTo(end);
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(last!.dockEdge, edge);
+        final double first = horizontal
+            ? _bar(tester, 'a').left
+            : _bar(tester, 'a').top;
+        final double second = horizontal
+            ? _bar(tester, 'b').left
+            : _bar(tester, 'b').top;
+        expect(second < first, before, reason: 'before: $before');
+      }
+    });
+  }
+
+  testWidgets('the turn button turns a floating toolbar, and back', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <DockableToolbarEntry>[_entry('a')]);
+    final Finder button = find.byKey(
+      const ValueKey<String>('dockable_toolbar_orientation_toggle_a'),
+    );
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(_bar(tester, 'a').height, greaterThan(_bar(tester, 'a').width));
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(_bar(tester, 'a').width, greaterThan(_bar(tester, 'a').height));
+  });
+
+  testWidgets('a controller given later moves the toolbar, and the one before '
+      'it no longer does', (WidgetTester tester) async {
+    final DockableToolbarController first = DockableToolbarController();
+    final DockableToolbarController second = DockableToolbarController();
+    final List<DockableToolbarEntry> toolbars = <DockableToolbarEntry>[
+      _entry('a'),
+    ];
+    await _pump(tester, toolbars, controller: first);
+    await _pump(tester, toolbars, controller: second);
+    final Rect before = _bar(tester, 'a');
+    const DockableToolbarPlacement moved = DockableToolbarPlacement(
+      offset: Offset(300, 300),
+      orientation: DockableToolbarOrientation.horizontal,
+    );
+
+    first.setPlacement(id: 'a', placement: moved);
+    await tester.pumpAndSettle();
+    expect(_bar(tester, 'a'), before);
+
+    second.setPlacement(id: 'a', placement: moved);
+    await tester.pumpAndSettle();
+    expect(_bar(tester, 'a').topLeft, const Offset(300, 300));
+  });
+
   testWidgets('a floating toolbar is over what is docked', (
     WidgetTester tester,
   ) async {
