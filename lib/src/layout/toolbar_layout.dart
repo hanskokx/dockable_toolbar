@@ -155,6 +155,12 @@ List<String> dockedIds(
   return <String>[for (final (int, int, String) item in found) item.$3];
 }
 
+/// The least length an expanding toolbar is given before it starts a new lane.
+const double _leastExpanded = 96;
+
+/// The id of the layer behind the docks.
+const String stripsLayoutId = 'strips';
+
 /// The id of the content the docked toolbars make room around.
 const String contentLayoutId = 'content';
 
@@ -169,6 +175,8 @@ String toolbarLayoutId(String id) => 'toolbar:$id';
 class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
   ToolbarLayoutDelegate({
     required this.ids,
+    required this.expanding,
+    required this.strips,
     required this.panels,
     required this.slots,
     required this.drag,
@@ -184,6 +192,12 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
 
   /// The toolbars, in the order they are docked in.
   final List<String> ids;
+
+  /// The ids among [ids] that fill the room left in their row or column.
+  final Set<String> expanding;
+
+  /// Filled with the room along each edge that the docks take.
+  final List<Rect> strips;
 
   /// The ids among [ids] that are panels, with the size each starts with.
   final Map<String, Size> panels;
@@ -242,6 +256,32 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
       _inset(right, rightPanels, dockPadding.right),
       bottom > 0 ? bottom + dockPadding.bottom : 0,
     );
+    final double between = math.max(
+      0,
+      size.height - insets.top - insets.bottom,
+    );
+    strips
+      ..clear()
+      ..addAll(<Rect>[
+        Rect.fromLTWH(0, 0, size.width, insets.top),
+        Rect.fromLTWH(
+          0,
+          size.height - insets.bottom,
+          size.width,
+          insets.bottom,
+        ),
+        Rect.fromLTWH(0, insets.top, insets.left, between),
+        Rect.fromLTWH(
+          size.width - insets.right,
+          insets.top,
+          insets.right,
+          between,
+        ),
+      ]);
+    if (hasChild(stripsLayoutId)) {
+      layoutChild(stripsLayoutId, BoxConstraints.tight(size));
+      positionChild(stripsLayoutId, Offset.zero);
+    }
     if (hasChild(contentLayoutId)) {
       final Size content = insets.deflateSize(size);
       layoutChild(contentLayoutId, BoxConstraints.tight(content));
@@ -401,13 +441,10 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
   /// Docks the toolbars of [edge] one after another in [area], starting a new
   /// lane further in when one is full. Returns the thickness of the lanes.
   double _dock(DockableToolbarDockEdge edge, Rect area) {
+    final DockableToolbarOrientation orientation = orientationForEdge(edge);
     final bool horizontal =
-        orientationForEdge(edge) == DockableToolbarOrientation.horizontal;
+        orientation == DockableToolbarOrientation.horizontal;
     final double length = horizontal ? area.width : area.height;
-    double along = 0;
-    double depth = 0;
-    double thickest = 0;
-    int lane = 0;
     final List<String> docked = dockedIds(
       edge,
       ids: ids,
@@ -419,46 +456,87 @@ class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
     if (dragged != null && dragged.target == edge && _snaps(dragged.id)) {
       docked.insert(math.min(dragged.index, docked.length), dragged.id);
     }
+
+    // Those that expand are sized once it is known what the others leave, so
+    // until then they count only for the least they are given.
+    final Map<String, Size> sizes = <String, Size>{
+      for (final String id in docked)
+        if (!expanding.contains(id)) id: _measure(id, orientation, area),
+    };
+    final List<List<String>> lanes = <List<String>>[];
+    double along = 0;
     for (final String id in docked) {
-      final ToolbarSlot slot = slots[id]!;
-      final Size panel = _measure(id, orientationForEdge(edge), area);
-      final double extent = horizontal ? panel.width : panel.height;
-      final double thickness = horizontal ? panel.height : panel.width;
-      if (along > 0 && along + extent > length) {
-        depth += thickest + spacing;
+      final Size? size = sizes[id];
+      final double extent = size == null
+          ? math.min(_leastExpanded, length)
+          : (horizontal ? size.width : size.height);
+      if (lanes.isEmpty || along + extent > length) {
+        lanes.add(<String>[]);
         along = 0;
-        thickest = 0;
-        lane++;
       }
-      final Offset topLeft = switch (edge) {
-        DockableToolbarDockEdge.top => Offset(
-          area.left + along,
-          area.top + depth,
-        ),
-        DockableToolbarDockEdge.bottom => Offset(
-          area.left + along,
-          area.bottom - depth - panel.height,
-        ),
-        DockableToolbarDockEdge.left => Offset(
-          area.left + depth,
-          area.top + along,
-        ),
-        DockableToolbarDockEdge.right => Offset(
-          area.right - depth - panel.width,
-          area.top + along,
-        ),
-      };
-      _position(id, topLeft);
-      slot
-        ..topLeft = topLeft
-        ..size = panel;
-      if (drag?.id != id) {
-        slot.placement = slot.placement.copyWith(dockLane: lane);
-      }
+      lanes.last.add(id);
       along += extent + spacing;
-      thickest = math.max(thickest, thickness);
     }
-    return depth + thickest;
+
+    double depth = 0;
+    for (final (int lane, List<String> row) in lanes.indexed) {
+      final List<String> wide = <String>[
+        for (final String id in row)
+          if (expanding.contains(id)) id,
+      ];
+      if (wide.isNotEmpty) {
+        final double taken = row.fold(
+          spacing * (row.length - 1),
+          (double sum, String id) => sizes[id] == null
+              ? sum
+              : sum + (horizontal ? sizes[id]!.width : sizes[id]!.height),
+        );
+        final double share = math.max(0, (length - taken) / wide.length);
+        for (final String id in wide) {
+          sizes[id] = layoutChild(
+            toolbarLayoutId(id),
+            horizontal
+                ? BoxConstraints.tightFor(width: share)
+                : BoxConstraints.tightFor(height: share),
+          );
+        }
+      }
+      double at = 0;
+      double thickest = 0;
+      for (final String id in row) {
+        final ToolbarSlot slot = slots[id]!;
+        final Size panel = sizes[id]!;
+        final Offset topLeft = switch (edge) {
+          DockableToolbarDockEdge.top => Offset(
+            area.left + at,
+            area.top + depth,
+          ),
+          DockableToolbarDockEdge.bottom => Offset(
+            area.left + at,
+            area.bottom - depth - panel.height,
+          ),
+          DockableToolbarDockEdge.left => Offset(
+            area.left + depth,
+            area.top + at,
+          ),
+          DockableToolbarDockEdge.right => Offset(
+            area.right - depth - panel.width,
+            area.top + at,
+          ),
+        };
+        _position(id, topLeft);
+        slot
+          ..topLeft = topLeft
+          ..size = panel;
+        if (drag?.id != id) {
+          slot.placement = slot.placement.copyWith(dockLane: lane);
+        }
+        at += (horizontal ? panel.width : panel.height) + spacing;
+        thickest = math.max(thickest, horizontal ? panel.height : panel.width);
+      }
+      depth += thickest + (lane == lanes.length - 1 ? 0 : spacing);
+    }
+    return depth;
   }
 
   void _float(String id, ToolbarSlot slot, Rect area) {

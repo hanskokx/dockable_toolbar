@@ -4,6 +4,7 @@ import 'package:dockable_toolbar/src/controllers/toolbar_controller.dart';
 import 'package:dockable_toolbar/src/layout/toolbar_layout.dart';
 import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:dockable_toolbar/src/surface/dock_strips_painter.dart';
 import 'package:dockable_toolbar/src/surface/drop_targets_painter.dart';
 import 'package:dockable_toolbar/src/theme/dockable_toolbar_theme.dart';
 import 'package:dockable_toolbar/src/ui/dockable_frame.dart';
@@ -215,6 +216,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       widget.onDockedInsetsChanged?.call(_insets);
     }
   }
+
+  /// The room along each edge the docks take, as of the last layout.
+  final List<Rect> _strips = <Rect>[];
 
   // Not context.size, which refuses while a layout is pending.
   RenderBox get _box => context.findRenderObject()! as RenderBox;
@@ -528,6 +532,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
                     'dockable_toolbar_handle_${entry.id}',
                   ),
                   handleLabel: entry.dragHandleLabel,
+                  handle: entry.dragHandleBuilder?.call(context, orientation),
                   floatingOrientationToggleKey: ValueKey<String>(
                     'dockable_toolbar_orientation_toggle_${entry.id}',
                   ),
@@ -550,10 +555,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       if (dragging) {
         dragged = bar;
       } else {
-        if (entry is DockablePanelEntry && !docked) {
-          floating.add((slot.depth, bar));
-        } else {
+        // What floats is over everything docked, panels over toolbars.
+        if (docked) {
           bars.add(bar);
+        } else {
+          floating.add((entry is DockablePanelEntry ? slot.depth : -1, bar));
         }
       }
     }
@@ -564,6 +570,11 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
         ids: <String>[
           for (final DockableToolbarEntry entry in widget.toolbars) entry.id,
         ],
+        expanding: <String>{
+          for (final DockableToolbarEntry entry in widget.toolbars)
+            if (entry.expand) entry.id,
+        },
+        strips: _strips,
         panels: <String, Size>{
           for (final DockableToolbarEntry entry in widget.toolbars)
             if (entry is DockablePanelEntry) entry.id: entry.initialSize,
@@ -579,8 +590,23 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
       children: <Widget>[
         if (widget.child != null)
           LayoutId(id: contentLayoutId, child: widget.child!),
+        LayoutId(
+          key: const ValueKey<String>('dockable_toolbar_dock_strips_layer'),
+          id: stripsLayoutId,
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: DockStripsPainter(
+                strips: _strips,
+                color:
+                    theme.docked?.stripColor ??
+                    theme.docked?.backgroundColor ??
+                    theme.frame!.backgroundColor!,
+              ),
+            ),
+          ),
+        ),
         ...bars,
-        for (final (int _, Widget panel) in floating) panel,
+        for (final (int _, Widget over) in floating) over,
         LayoutId(
           key: const ValueKey<String>('dockable_toolbar_drop_targets_layer'),
           id: targetsLayoutId,
