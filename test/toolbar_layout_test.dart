@@ -9,14 +9,14 @@ DockableToolbarEntry _entry(
   Offset offset = const Offset(100, 100),
   double length = 200,
   bool expand = false,
-  Widget? dragHandle,
+  Widget Function(BuildContext, DockableToolbarOrientation)? dragHandle,
   ValueChanged<DockableToolbarPlacement>? onPlacementChanged,
 }) {
   return DockableToolbarEntry(
     id: id,
     dragHandleLabel: 'Move $id',
     expand: expand,
-    dragHandle: dragHandle,
+    dragHandleBuilder: dragHandle,
     onPlacementChanged: onPlacementChanged,
     initialPlacement: DockableToolbarPlacement(
       offset: offset,
@@ -220,25 +220,31 @@ void main() {
     );
   });
 
-  testWidgets('a custom drag handle replaces the dots, turned when vertical', (
+  testWidgets('a custom drag handle is built for the orientation', (
     WidgetTester tester,
   ) async {
-    const Widget handle = SizedBox(
-      key: ValueKey<String>('handle'),
-      width: 6,
-      height: 14,
-    );
+    Widget handle(BuildContext context, DockableToolbarOrientation facing) =>
+        SizedBox(
+          key: ValueKey<DockableToolbarOrientation>(facing),
+          width: 6,
+          height: 14,
+        );
+    Finder built(DockableToolbarOrientation facing) =>
+        find.byKey(ValueKey<DockableToolbarOrientation>(facing));
+
     await _pump(tester, <DockableToolbarEntry>[
       _entry('a', edge: DockableToolbarDockEdge.top, dragHandle: handle),
     ]);
-    final Finder found = find.byKey(const ValueKey<String>('handle'));
-    expect(tester.getSize(found), const Size(6, 14));
-    expect(tester.widget<RotatedBox>(find.byType(RotatedBox)).quarterTurns, 0);
+    expect(
+      tester.getSize(built(DockableToolbarOrientation.horizontal)),
+      const Size(6, 14),
+    );
 
     await _pump(tester, <DockableToolbarEntry>[
       _entry('b', edge: DockableToolbarDockEdge.left, dragHandle: handle),
     ]);
-    expect(tester.widget<RotatedBox>(find.byType(RotatedBox)).quarterTurns, 1);
+    expect(built(DockableToolbarOrientation.vertical), findsOneWidget);
+    expect(built(DockableToolbarOrientation.horizontal), findsNothing);
   });
 
   testWidgets('toolbars on one edge sit beside each other', (

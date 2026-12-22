@@ -20,7 +20,7 @@ class DockableToolbarEntry {
     this.showOrientationToggle = true,
     this.orientationToggleTooltip = '',
     this.dragHandleLabel = '',
-    this.dragHandle,
+    this.dragHandleBuilder,
     this.expand = false,
   });
 
@@ -67,10 +67,13 @@ class DockableToolbarEntry {
   /// What screen readers call the grip the toolbar is dragged by.
   final String dragHandleLabel;
 
-  /// Shown in place of the grip's dots. It is drawn as given on a horizontal
-  /// toolbar and turned a quarter on a vertical one. Panels, which are dragged
-  /// by their title bar, have none.
-  final Widget? dragHandle;
+  /// Builds what is shown in place of the grip's dots, for the toolbar's
+  /// [orientation]. Panels, which are dragged by their title bar, have none.
+  final Widget Function(
+    BuildContext context,
+    DockableToolbarOrientation orientation,
+  )?
+  dragHandleBuilder;
 
   /// Whether the toolbar, while docked, takes the room left in its row or
   /// column, sharing it with others that do.

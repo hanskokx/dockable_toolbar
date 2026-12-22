@@ -32,7 +32,7 @@ class DockableFrame extends StatelessWidget {
   /// Read out for the grip by screen readers.
   final String handleLabel;
 
-  /// Shown in place of the grip dots, turned a quarter when vertical.
+  /// Shown in place of the grip dots.
   final Widget? handle;
   final ValueChanged<DragStartDetails> onPanStart;
   final ValueChanged<DragUpdateDetails> onPanUpdate;
@@ -103,15 +103,15 @@ class DockableFrame extends StatelessWidget {
           height: isHorizontal ? null : gripHandleExtent,
           margin: gripMargin,
           alignment: Alignment.center,
-          child: handle == null
-              ? ToolbarGripDots(
-                  axis: isHorizontal ? Axis.vertical : Axis.horizontal,
-                  color: gripColor,
-                  spacing: gripTheme.dotSpacing!,
-                  longExtent: gripTheme.dotLongExtent!,
-                  shortExtent: gripTheme.dotShortExtent!,
-                )
-              : RotatedBox(quarterTurns: isHorizontal ? 0 : 1, child: handle),
+          child:
+              handle ??
+              ToolbarGripDots(
+                axis: isHorizontal ? Axis.vertical : Axis.horizontal,
+                color: gripColor,
+                spacing: gripTheme.dotSpacing!,
+                longExtent: gripTheme.dotLongExtent!,
+                shortExtent: gripTheme.dotShortExtent!,
+              ),
         ),
       ),
     );

@@ -532,7 +532,7 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
                     'dockable_toolbar_handle_${entry.id}',
                   ),
                   handleLabel: entry.dragHandleLabel,
-                  handle: entry.dragHandle,
+                  handle: entry.dragHandleBuilder?.call(context, orientation),
                   floatingOrientationToggleKey: ValueKey<String>(
                     'dockable_toolbar_orientation_toggle_${entry.id}',
                   ),

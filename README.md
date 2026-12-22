@@ -87,8 +87,14 @@ room, so where you see it is where it stays.
 A docked toolbar takes only the room it needs. With `expand: true` it takes
 what is left of its row or column, sharing it with others that expand.
 
-The grip shows a column of dots. Give `dragHandle` a widget to show that
-instead; it is turned a quarter on a vertical toolbar.
+The grip shows dots. `dragHandleBuilder` builds your own widget instead, and
+is given the toolbar's orientation:
+
+```dart
+dragHandleBuilder: (context, orientation) => MyGrip(
+  columns: orientation == DockableToolbarOrientation.horizontal ? 2 : 4,
+),
+```
 
 ## Panels
 
