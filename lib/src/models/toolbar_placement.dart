@@ -16,7 +16,50 @@ class DockableToolbarPlacement {
     required this.orientation,
     this.dockEdge,
     this.dockLane = 0,
+    this.dockIndex = 0,
+    this.size,
+    this.collapsed = false,
   });
+
+  /// Reads what [toJson] wrote, or returns null when [json] isn't that.
+  static DockableToolbarPlacement? fromJson(Object? json) {
+    if (json case {
+      'x': final num x,
+      'y': final num y,
+      'orientation': final String orientation,
+    }) {
+      final DockableToolbarOrientation? parsed = DockableToolbarOrientation
+          .values
+          .asNameMap()[orientation];
+      if (parsed == null) return null;
+      final Object? width = json['width'];
+      final Object? height = json['height'];
+      final Object? index = json['dockIndex'];
+      return DockableToolbarPlacement(
+        dockIndex: index is int ? index : 0,
+        size: width is num && height is num
+            ? Size(width.toDouble(), height.toDouble())
+            : null,
+        collapsed: json['collapsed'] == true,
+        offset: Offset(x.toDouble(), y.toDouble()),
+        orientation: parsed,
+        dockEdge: DockableToolbarDockEdge.values.asNameMap()[json['dockEdge']],
+      );
+    }
+    return null;
+  }
+
+  /// The placement as a JSON map, to keep between runs.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'x': offset.dx,
+    'y': offset.dy,
+    'orientation': orientation.name,
+    'dockEdge': ?dockEdge?.name,
+    if (dockIndex != 0) 'dockIndex': dockIndex,
+    'width': ?size?.width,
+    'height': ?size?.height,
+    if (collapsed) 'collapsed': true,
+  };
 
   /// Top-left offset relative to the surface when the toolbar is floating.
   ///
@@ -30,9 +73,20 @@ class DockableToolbarPlacement {
   /// The edge this toolbar is docked to, or `null` when floating.
   final DockableToolbarDockEdge? dockEdge;
 
-  /// Lane index along the docked edge (reserved for multi-lane layouts;
-  /// currently always 0).
+  /// The lane of the docked edge the surface laid the toolbar out in, counted
+  /// from the edge. It follows from the room there is, so it is not kept.
   final int dockLane;
+
+  /// Where it sits among those docked to the same edge, lowest first. Ties
+  /// keep the order of the surface's list.
+  final int dockIndex;
+
+  /// The size the user gave a panel, or null for the size it starts with.
+  /// Toolbars are as big as their content and ignore it.
+  final Size? size;
+
+  /// Whether a panel shows only its title bar.
+  final bool collapsed;
 
   /// Whether this placement represents a docked (edge-snapped) toolbar.
   bool get isDocked => dockEdge != null;
@@ -45,6 +99,9 @@ class DockableToolbarPlacement {
     DockableToolbarOrientation? orientation,
     DockableToolbarDockEdge? dockEdge,
     int? dockLane,
+    int? dockIndex,
+    Size? size,
+    bool? collapsed,
     bool clearDock = false,
   }) {
     return DockableToolbarPlacement(
@@ -52,6 +109,9 @@ class DockableToolbarPlacement {
       orientation: orientation ?? this.orientation,
       dockEdge: clearDock ? null : (dockEdge ?? this.dockEdge),
       dockLane: dockLane ?? this.dockLane,
+      dockIndex: dockIndex ?? this.dockIndex,
+      size: size ?? this.size,
+      collapsed: collapsed ?? this.collapsed,
     );
   }
 
@@ -64,9 +124,20 @@ class DockableToolbarPlacement {
         other.offset == offset &&
         other.orientation == orientation &&
         other.dockEdge == dockEdge &&
-        other.dockLane == dockLane;
+        other.dockLane == dockLane &&
+        other.dockIndex == dockIndex &&
+        other.size == size &&
+        other.collapsed == collapsed;
   }
 
   @override
-  int get hashCode => Object.hash(offset, orientation, dockEdge, dockLane);
+  int get hashCode => Object.hash(
+    offset,
+    orientation,
+    dockEdge,
+    dockLane,
+    dockIndex,
+    size,
+    collapsed,
+  );
 }

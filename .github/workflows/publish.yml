@@ -1,0 +1,41 @@
+# Publishes to pub.dev, which only accepts a run started by a tag.
+name: Publish
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+jobs:
+  publish:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write # pub.dev signs in with it
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, to look for the tag on main
+
+      - name: Check the tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      # Sets up the pub.dev sign-in. Flutter comes after, so its Dart is used.
+      - uses: dart-lang/setup-dart@v1
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Check the tag matches the pubspec
+        run: |
+          test "v$(sed -n 's/^version: *//p' pubspec.yaml)" = "$GITHUB_REF_NAME"
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Fails on any warning, which --force would publish through.
+      - run: flutter pub publish --dry-run
+      # --force only skips the yes/no prompt, which nothing here can answer.
+      - run: flutter pub publish --force

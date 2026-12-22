@@ -1,0 +1,502 @@
+import 'dart:math' as math;
+
+import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
+import 'package:flutter/animation.dart';
+import 'package:flutter/rendering.dart';
+
+/// Which side of the surface a floating toolbar keeps its distance to when the
+/// surface is resized, on each axis.
+class FloatingAnchor {
+  const FloatingAnchor({
+    required this.fromRight,
+    required this.fromBottom,
+    required this.distance,
+  });
+
+  /// The anchor to the nearer sides for a toolbar at [offset].
+  factory FloatingAnchor.of(Offset offset, Size panel, Rect area) {
+    final double left = math.max(0, offset.dx - area.left);
+    final double right = math.max(0, area.right - offset.dx - panel.width);
+    final double top = math.max(0, offset.dy - area.top);
+    final double bottom = math.max(0, area.bottom - offset.dy - panel.height);
+    return FloatingAnchor(
+      fromRight: right < left,
+      fromBottom: bottom < top,
+      distance: Offset(math.min(left, right), math.min(top, bottom)),
+    );
+  }
+
+  final bool fromRight;
+  final bool fromBottom;
+  final Offset distance;
+
+  Offset resolve(Size panel, Rect area) => clampToArea(
+    Offset(
+      fromRight
+          ? area.right - panel.width - distance.dx
+          : area.left + distance.dx,
+      fromBottom
+          ? area.bottom - panel.height - distance.dy
+          : area.top + distance.dy,
+    ),
+    panel,
+    area,
+  );
+}
+
+/// [offset] moved as little as keeps a [panel] inside [area].
+Offset clampToArea(Offset offset, Size panel, Rect area) => Offset(
+  math.max(area.left, math.min(offset.dx, area.right - panel.width)),
+  math.max(area.top, math.min(offset.dy, area.bottom - panel.height)),
+);
+
+DockableToolbarOrientation orientationForEdge(DockableToolbarDockEdge edge) =>
+    switch (edge) {
+      DockableToolbarDockEdge.left ||
+      DockableToolbarDockEdge.right => DockableToolbarOrientation.vertical,
+      DockableToolbarDockEdge.top ||
+      DockableToolbarDockEdge.bottom => DockableToolbarOrientation.horizontal,
+    };
+
+/// The edge a toolbar dragged with the pointer at [point] docks to: the nearest
+/// of [edges] it is within [thickness] of, on either side. Null when it is near
+/// none.
+DockableToolbarDockEdge? dockEdgeAt(
+  Offset point,
+  Rect area,
+  double thickness, {
+  List<DockableToolbarDockEdge> edges = DockableToolbarDockEdge.values,
+}) {
+  DockableToolbarDockEdge? best;
+  double nearest = thickness;
+  for (final DockableToolbarDockEdge edge in edges) {
+    final double distance = (switch (edge) {
+      DockableToolbarDockEdge.left => point.dx - area.left,
+      DockableToolbarDockEdge.right => area.right - point.dx,
+      DockableToolbarDockEdge.top => point.dy - area.top,
+      DockableToolbarDockEdge.bottom => area.bottom - point.dy,
+    }).abs();
+    if (distance <= nearest) {
+      nearest = distance;
+      best = edge;
+    }
+  }
+  return best;
+}
+
+/// What the surface keeps about one toolbar.
+class ToolbarSlot {
+  ToolbarSlot(this.placement) : reported = placement;
+
+  DockableToolbarPlacement placement;
+
+  /// The placement the host was last told of.
+  DockableToolbarPlacement reported;
+  FloatingAnchor? anchor;
+
+  /// As of the last layout.
+  /// Where it belongs.
+  Offset topLeft = Offset.zero;
+
+  /// Where it is drawn, which lags [topLeft] while it glides there from [from].
+  Offset? shown;
+  Offset? from;
+  Size size = Size.zero;
+
+  /// Higher floats above lower.
+  int depth = 0;
+}
+
+/// The drag in progress.
+class ToolbarDrag {
+  ToolbarDrag({
+    required this.id,
+    required this.grab,
+    required this.pointer,
+    required this.orientation,
+  });
+
+  final String id;
+
+  /// Where on the toolbar it was taken hold of.
+  final Offset grab;
+
+  /// The orientation it had when the drag started.
+  final DockableToolbarOrientation orientation;
+  Offset pointer;
+  DockableToolbarDockEdge? target;
+
+  /// Where among those docked to [target] it goes.
+  int index = 0;
+
+  /// The room it will take when let go, and the line between the neighbors it
+  /// goes between. Both are set by layout.
+  Rect? highlight;
+  Rect? insertion;
+}
+
+/// The ids docked to [edge], in the order they sit, leaving out [skip].
+List<String> dockedIds(
+  DockableToolbarDockEdge edge, {
+  required List<String> ids,
+  required Map<String, ToolbarSlot> slots,
+  required bool Function(String id) include,
+  String? skip,
+}) {
+  final List<(int, int, String)> found = <(int, int, String)>[
+    for (final (int order, String id) in ids.indexed)
+      if (id != skip && include(id) && slots[id]!.placement.dockEdge == edge)
+        (slots[id]!.placement.dockIndex, order, id),
+  ];
+  found.sort(
+    ((int, int, String) a, (int, int, String) b) =>
+        a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
+  );
+  return <String>[for (final (int, int, String) item in found) item.$3];
+}
+
+/// The id of the content the docked toolbars make room around.
+const String contentLayoutId = 'content';
+
+/// The id of the layer that shows where a toolbar can be dropped.
+const String targetsLayoutId = 'targets';
+
+/// The id of the toolbar [id].
+String toolbarLayoutId(String id) => 'toolbar:$id';
+
+/// Lays the toolbars out in one pass: the top and bottom docks, the sides
+/// between them, the floating toolbars, and the content in what is left.
+class ToolbarLayoutDelegate extends MultiChildLayoutDelegate {
+  ToolbarLayoutDelegate({
+    required this.ids,
+    required this.panels,
+    required this.slots,
+    required this.drag,
+    required this.padding,
+    required this.dockPadding,
+    required this.spacing,
+    required this.onLayout,
+    required this.motion,
+  }) : super(relayout: motion);
+
+  /// How far what moved has got, from 0 to 1.
+  final Animation<double> motion;
+
+  /// The toolbars, in the order they are docked in.
+  final List<String> ids;
+
+  /// The ids among [ids] that are panels, with the size each starts with.
+  final Map<String, Size> panels;
+  final Map<String, ToolbarSlot> slots;
+  final ToolbarDrag? drag;
+  final EdgeInsets padding;
+
+  /// The space between the docks and the edges.
+  final EdgeInsets dockPadding;
+
+  /// The space between docked neighbors.
+  final double spacing;
+
+  /// Told the room the docks take, after every layout.
+  final void Function(EdgeInsets insets) onLayout;
+
+  @override
+  void performLayout(Size size) {
+    final Rect area = padding.deflateRect(Offset.zero & size);
+    final Rect docks = dockPadding.deflateRect(Offset.zero & size);
+    final double top = _dock(DockableToolbarDockEdge.top, docks);
+    final double bottom = _dock(DockableToolbarDockEdge.bottom, docks);
+    final Rect sides = Rect.fromLTRB(
+      docks.left,
+      docks.top + (top > 0 ? top + spacing : 0),
+      docks.right,
+      docks.bottom - (bottom > 0 ? bottom + spacing : 0),
+    );
+    final double left = _dock(DockableToolbarDockEdge.left, sides);
+    final double right = _dock(DockableToolbarDockEdge.right, sides);
+
+    // The panel columns go inside the docked toolbars.
+    final Rect inner = Rect.fromLTRB(
+      sides.left + (left > 0 ? left + spacing : 0),
+      sides.top,
+      sides.right - (right > 0 ? right + spacing : 0),
+      sides.bottom,
+    );
+    final double leftPanels = _column(DockableToolbarDockEdge.left, inner);
+    final double rightPanels = _column(DockableToolbarDockEdge.right, inner);
+
+    for (final String id in ids) {
+      final ToolbarSlot slot = slots[id]!;
+      if (slot.placement.isDocked && drag?.id != id) continue;
+      if (drag?.id == id && drag!.target != null && _snaps(id)) continue;
+      _float(id, slot, area);
+    }
+    final ToolbarDrag? dragged = drag;
+    if (dragged != null) {
+      _preview(dragged, inner: inner);
+    }
+
+    final EdgeInsets insets = EdgeInsets.fromLTRB(
+      _inset(left, leftPanels, dockPadding.left),
+      top > 0 ? top + dockPadding.top : 0,
+      _inset(right, rightPanels, dockPadding.right),
+      bottom > 0 ? bottom + dockPadding.bottom : 0,
+    );
+    if (hasChild(contentLayoutId)) {
+      final Size content = insets.deflateSize(size);
+      layoutChild(contentLayoutId, BoxConstraints.tight(content));
+      positionChild(contentLayoutId, Offset(insets.left, insets.top));
+    }
+    if (hasChild(targetsLayoutId)) {
+      layoutChild(targetsLayoutId, BoxConstraints.tight(size));
+      positionChild(targetsLayoutId, Offset.zero);
+    }
+    onLayout(insets);
+  }
+
+  void _position(String id, Offset target) {
+    final ToolbarSlot slot = slots[id]!;
+    final Offset? from = slot.from;
+    final Offset at = from == null
+        ? target
+        : Offset.lerp(from, target, motion.value)!;
+    slot.shown = at;
+    positionChild(toolbarLayoutId(id), at);
+  }
+
+  /// Whether the dragged [id] takes its docked place while still held. A panel
+  /// is too big for that, and follows the pointer.
+  bool _snaps(String id) => !panels.containsKey(id);
+
+  /// Works out where the dragged one lands if let go now.
+  void _preview(ToolbarDrag drag, {required Rect inner}) {
+    drag
+      ..highlight = null
+      ..insertion = null;
+    final DockableToolbarDockEdge? edge = drag.target;
+    if (edge == null) return;
+    if (_snaps(drag.id)) {
+      final ToolbarSlot slot = slots[drag.id]!;
+      drag.highlight = slot.topLeft & slot.size;
+      return;
+    }
+    final List<String> others = dockedIds(
+      edge,
+      ids: ids,
+      slots: slots,
+      include: panels.containsKey,
+      skip: drag.id,
+    );
+    final List<Rect> rects = <Rect>[
+      for (final String id in others) slots[id]!.topLeft & slots[id]!.size,
+    ];
+    final int index = math.min(drag.index, others.length);
+    const double line = 3;
+
+    // The column is as wide as the widest panel that will be in it.
+    final double width = math.min(
+      rects.fold(
+        slots[drag.id]!.size.width,
+        (double widest, Rect rect) => math.max(widest, rect.width),
+      ),
+      (inner.width - spacing) / 2,
+    );
+    final double left = edge == DockableToolbarDockEdge.left
+        ? inner.left
+        : inner.right - width;
+    drag.highlight = Rect.fromLTWH(left, inner.top, width, inner.height);
+    if (rects.isEmpty) return;
+    final double y = index == 0
+        ? rects.first.top
+        : index == rects.length
+        ? rects.last.bottom
+        : (rects[index - 1].bottom + rects[index].top) / 2;
+    final double top = (y - line / 2).clamp(inner.top, inner.bottom - line);
+    drag.insertion = Rect.fromLTWH(left, top, width, line);
+  }
+
+  /// The room a side takes for its docked [bars] and [panels].
+  double _inset(double bars, double panels, double padding) {
+    if (bars == 0 && panels == 0) return 0;
+    final double gap = bars > 0 && panels > 0 ? spacing : 0;
+    return padding + bars + gap + panels;
+  }
+
+  Size _panelSize(String id, ToolbarSlot slot, Rect area) {
+    final Size size = slot.placement.size ?? panels[id]!;
+    return Size(
+      math.max(0, math.min(size.width, area.width)),
+      math.max(0, math.min(size.height, area.height)),
+    );
+  }
+
+  /// Stacks the panels docked to [edge] in a column of [area]: collapsed ones
+  /// take their title bar and the rest share what is left. Returns its width.
+  double _column(DockableToolbarDockEdge edge, Rect area) {
+    final List<String> docked = dockedIds(
+      edge,
+      ids: ids,
+      slots: slots,
+      include: panels.containsKey,
+      skip: drag?.id,
+    );
+    if (docked.isEmpty) return 0;
+    // Half each, so two columns never cross.
+    final double width = math.max(
+      0,
+      math.min(
+        docked
+            .map((String id) => _panelSize(id, slots[id]!, area).width)
+            .reduce(math.max),
+        (area.width - spacing) / 2,
+      ),
+    );
+    final Map<String, Size> sizes = <String, Size>{};
+    double taken = spacing * (docked.length - 1);
+    for (final String id in docked) {
+      if (!slots[id]!.placement.collapsed) continue;
+      sizes[id] = layoutChild(
+        toolbarLayoutId(id),
+        BoxConstraints.tightFor(width: width),
+      );
+      taken += sizes[id]!.height;
+    }
+    final int open = docked.length - sizes.length;
+    final double height = open == 0
+        ? 0
+        : math.max(0, (area.height - taken) / open);
+    double y = area.top;
+    for (final String id in docked) {
+      final Size size = sizes[id] ??= layoutChild(
+        toolbarLayoutId(id),
+        BoxConstraints.tight(Size(width, height)),
+      );
+      final Offset topLeft = Offset(
+        edge == DockableToolbarDockEdge.left ? area.left : area.right - width,
+        y,
+      );
+      _position(id, topLeft);
+      slots[id]!
+        ..topLeft = topLeft
+        ..size = size;
+      y += size.height + spacing;
+    }
+    return width;
+  }
+
+  /// A toolbar no longer than [area] along its axis, so it scrolls instead of
+  /// running off, and as thick as it likes.
+  Size _measure(String id, DockableToolbarOrientation orientation, Rect area) {
+    final bool horizontal =
+        orientation == DockableToolbarOrientation.horizontal;
+    return layoutChild(
+      toolbarLayoutId(id),
+      BoxConstraints(
+        maxWidth: horizontal ? math.max(0, area.width) : double.infinity,
+        maxHeight: horizontal ? double.infinity : math.max(0, area.height),
+      ),
+    );
+  }
+
+  /// Docks the toolbars of [edge] one after another in [area], starting a new
+  /// lane further in when one is full. Returns the thickness of the lanes.
+  double _dock(DockableToolbarDockEdge edge, Rect area) {
+    final bool horizontal =
+        orientationForEdge(edge) == DockableToolbarOrientation.horizontal;
+    final double length = horizontal ? area.width : area.height;
+    double along = 0;
+    double depth = 0;
+    double thickest = 0;
+    int lane = 0;
+    final List<String> docked = dockedIds(
+      edge,
+      ids: ids,
+      slots: slots,
+      include: (String id) => !panels.containsKey(id),
+      skip: drag?.id,
+    );
+    final ToolbarDrag? dragged = drag;
+    if (dragged != null && dragged.target == edge && _snaps(dragged.id)) {
+      docked.insert(math.min(dragged.index, docked.length), dragged.id);
+    }
+    for (final String id in docked) {
+      final ToolbarSlot slot = slots[id]!;
+      final Size panel = _measure(id, orientationForEdge(edge), area);
+      final double extent = horizontal ? panel.width : panel.height;
+      final double thickness = horizontal ? panel.height : panel.width;
+      if (along > 0 && along + extent > length) {
+        depth += thickest + spacing;
+        along = 0;
+        thickest = 0;
+        lane++;
+      }
+      final Offset topLeft = switch (edge) {
+        DockableToolbarDockEdge.top => Offset(
+          area.left + along,
+          area.top + depth,
+        ),
+        DockableToolbarDockEdge.bottom => Offset(
+          area.left + along,
+          area.bottom - depth - panel.height,
+        ),
+        DockableToolbarDockEdge.left => Offset(
+          area.left + depth,
+          area.top + along,
+        ),
+        DockableToolbarDockEdge.right => Offset(
+          area.right - depth - panel.width,
+          area.top + along,
+        ),
+      };
+      _position(id, topLeft);
+      slot
+        ..topLeft = topLeft
+        ..size = panel;
+      if (drag?.id != id) {
+        slot.placement = slot.placement.copyWith(dockLane: lane);
+      }
+      along += extent + spacing;
+      thickest = math.max(thickest, thickness);
+    }
+    return depth + thickest;
+  }
+
+  void _float(String id, ToolbarSlot slot, Rect area) {
+    final ToolbarDrag? drag = this.drag?.id == id ? this.drag : null;
+    final DockableToolbarOrientation orientation = drag?.target != null
+        ? orientationForEdge(drag!.target!)
+        : slot.placement.orientation;
+    final Size panel;
+    if (panels.containsKey(id)) {
+      final Size size = _panelSize(id, slot, area);
+      panel = layoutChild(
+        toolbarLayoutId(id),
+        slot.placement.collapsed
+            ? BoxConstraints.tightFor(width: size.width)
+            : BoxConstraints.tight(size),
+      );
+    } else {
+      panel = _measure(id, orientation, area);
+    }
+    final Offset topLeft;
+    if (drag != null) {
+      // Turned over a dock, the toolbar can be shorter than where it was held.
+      final Offset grab = Offset(
+        math.min(drag.grab.dx, panel.width),
+        math.min(drag.grab.dy, panel.height),
+      );
+      topLeft = clampToArea(drag.pointer - grab, panel, area);
+    } else {
+      slot.anchor ??= FloatingAnchor.of(slot.placement.offset, panel, area);
+      topLeft = slot.anchor!.resolve(panel, area);
+      slot.placement = slot.placement.copyWith(offset: topLeft);
+    }
+    _position(id, topLeft);
+    slot
+      ..topLeft = topLeft
+      ..size = panel;
+  }
+
+  @override
+  bool shouldRelayout(ToolbarLayoutDelegate oldDelegate) => true;
+}

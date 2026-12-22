@@ -1,5 +1,5 @@
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/dockable_toolbar_theme.dart';
 import 'scrollable_viewport.dart';
@@ -19,6 +19,7 @@ class DockableFrame extends StatelessWidget {
     required this.orientationToggleTooltip,
     required this.showTooltips,
     required this.ignoreContentPointer,
+    this.handleLabel = '',
     this.floatingOrientationToggleKey,
     this.onFloatingToggleOrientation,
   });
@@ -26,6 +27,9 @@ class DockableFrame extends StatelessWidget {
   final DockableToolbarOrientation orientation;
   final bool isFloating;
   final Key handleKey;
+
+  /// Read out for the grip by screen readers.
+  final String handleLabel;
   final ValueChanged<DragStartDetails> onPanStart;
   final ValueChanged<DragUpdateDetails> onPanUpdate;
   final VoidCallback onPanEnd;
@@ -46,13 +50,22 @@ class DockableFrame extends StatelessWidget {
         theme.orientationToggle!;
     final DockableToolbarSurfaceThemeData surfaceTheme = theme.surface!;
     final TextDirection textDirection = Directionality.of(context);
-    final Color frameColor = frameTheme.backgroundColor!;
-    final BorderRadiusGeometry frameBorderRadius = frameTheme.borderRadius!;
+    final Color frameColor =
+        (isFloating
+            ? theme.floating?.backgroundColor
+            : theme.docked?.backgroundColor) ??
+        frameTheme.backgroundColor!;
+    final BorderRadiusGeometry frameBorderRadius =
+        (isFloating
+            ? theme.floating?.borderRadius
+            : theme.docked?.borderRadius) ??
+        frameTheme.borderRadius!;
     final BorderRadius resolvedFrameBorderRadius = frameBorderRadius.resolve(
       textDirection,
     );
-    final Color floatingBorderColor = frameTheme.floatingBorderColor!;
-    final double floatingBorderWidth = frameTheme.floatingBorderWidth!;
+    final BorderSide frameBorder =
+        (isFloating ? theme.floating?.border : theme.docked?.border) ??
+        BorderSide.none;
     final Color gripColor = gripTheme.color!;
 
     final double frameInnerInset = isFloating
@@ -73,7 +86,7 @@ class DockableFrame extends StatelessWidget {
               ? gripTheme.floatingVerticalMargin!
               : gripTheme.dockedVerticalMargin!);
 
-    final Widget grip = MouseRegion(
+    final Widget gripArea = MouseRegion(
       cursor: SystemMouseCursors.move,
       child: GestureDetector(
         key: handleKey,
@@ -109,6 +122,10 @@ class DockableFrame extends StatelessWidget {
       ),
     );
 
+    final Widget grip = handleLabel.isEmpty
+        ? gripArea
+        : Semantics(label: handleLabel, child: gripArea);
+
     final bool showToggle =
         isFloating &&
         showFloatingOrientationToggle &&
@@ -127,7 +144,6 @@ class DockableFrame extends StatelessWidget {
         size: toggleTheme.iconSize!,
       ),
       style: ButtonStyle(
-        visualDensity: VisualDensity.compact,
         minimumSize: WidgetStatePropertyAll<Size>(toggleTheme.buttonSize!),
         maximumSize: WidgetStatePropertyAll<Size>(toggleTheme.buttonSize!),
         padding: const WidgetStatePropertyAll<EdgeInsets>(EdgeInsets.zero),
@@ -155,7 +171,8 @@ class DockableFrame extends StatelessWidget {
         }),
       ),
     );
-    final Widget orientationToggle = showTooltips
+    final Widget orientationToggle =
+        showTooltips && orientationToggleTooltip.isNotEmpty
         ? Tooltip(
             message: orientationToggleTooltip,
             child: orientationToggleButton,
@@ -172,77 +189,83 @@ class DockableFrame extends StatelessWidget {
           (!isHorizontal && showToggle ? toggleRailExtent : 0),
     );
 
-    return ClipRRect(
-      borderRadius: resolvedFrameBorderRadius,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
+    // Blends from the docked look to the floating one and back.
+    return TweenAnimationBuilder<Decoration>(
+      tween: DecorationTween(
+        end: BoxDecoration(
           color: frameColor,
-          border: isFloating
-              ? Border.all(
-                  color: floatingBorderColor,
-                  width: floatingBorderWidth,
-                )
-              : null,
-          borderRadius: frameBorderRadius,
+          border: frameBorder.style == BorderStyle.none
+              ? null
+              : Border.fromBorderSide(frameBorder),
+          borderRadius: resolvedFrameBorderRadius,
         ),
-        child: Stack(
-          children: <Widget>[
-            Padding(
-              padding: contentPadding,
-              child: IgnorePointer(
-                ignoring: ignoreContentPointer,
-                child: ToolbarScrollableViewport(
-                  axis: isHorizontal ? Axis.horizontal : Axis.vertical,
-                  indicatorColor: surfaceTheme.scrollIndicatorColor!,
-                  child: child,
-                ),
+      ),
+      duration: MediaQuery.maybeDisableAnimationsOf(context) ?? false
+          ? Duration.zero
+          : theme.animationDuration!,
+      curve: theme.animationCurve!,
+      builder: (BuildContext context, Decoration decoration, Widget? child) =>
+          ClipRRect(
+            borderRadius: (decoration as BoxDecoration).borderRadius!,
+            child: DecoratedBox(decoration: decoration, child: child),
+          ),
+      child: Stack(
+        children: <Widget>[
+          Padding(
+            padding: contentPadding,
+            child: IgnorePointer(
+              ignoring: ignoreContentPointer,
+              child: ToolbarScrollableViewport(
+                axis: isHorizontal ? Axis.horizontal : Axis.vertical,
+                indicatorColor: surfaceTheme.scrollIndicatorColor!,
+                child: child,
               ),
             ),
+          ),
+          if (isHorizontal)
+            Positioned(
+              left: frameChromeInset,
+              top: frameChromeInset,
+              bottom: frameChromeInset,
+              child: grip,
+            )
+          else
+            Positioned(
+              left: frameChromeInset,
+              right: frameChromeInset,
+              top: frameChromeInset,
+              child: grip,
+            ),
+          if (showToggle)
             if (isHorizontal)
               Positioned(
-                left: frameChromeInset,
-                top: frameChromeInset,
-                bottom: frameChromeInset,
-                child: grip,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: toggleRailExtent,
+                child: Padding(
+                  padding: toggleRailPadding,
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: orientationToggle,
+                  ),
+                ),
               )
             else
               Positioned(
-                left: frameChromeInset,
-                right: frameChromeInset,
-                top: frameChromeInset,
-                child: grip,
-              ),
-            if (showToggle)
-              if (isHorizontal)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: toggleRailExtent,
-                  child: Padding(
-                    padding: toggleRailPadding,
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: orientationToggle,
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: toggleRailExtent,
-                  child: Padding(
-                    padding: toggleRailPadding,
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: orientationToggle,
-                    ),
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: toggleRailExtent,
+                child: Padding(
+                  padding: toggleRailPadding,
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: orientationToggle,
                   ),
                 ),
-          ],
-        ),
+              ),
+        ],
       ),
     );
   }

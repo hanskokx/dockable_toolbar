@@ -1,15 +1,17 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'dockable_toolbar_drop_target_theme.dart';
 import 'dockable_toolbar_frame_theme.dart';
 import 'dockable_toolbar_grip_theme.dart';
 import 'dockable_toolbar_orientation_toggle_theme.dart';
+import 'dockable_toolbar_style_theme.dart';
 import 'dockable_toolbar_surface_theme.dart';
 
 export 'dockable_toolbar_drop_target_theme.dart';
 export 'dockable_toolbar_frame_theme.dart';
 export 'dockable_toolbar_grip_theme.dart';
 export 'dockable_toolbar_orientation_toggle_theme.dart';
+export 'dockable_toolbar_style_theme.dart';
 export 'dockable_toolbar_surface_theme.dart';
 
 /// Inherited theme that exposes [DockableToolbarThemeData] in the widget tree.
@@ -61,6 +63,10 @@ class DockableToolbarThemeData
     this.grip,
     this.orientationToggle,
     this.dropTarget,
+    this.docked,
+    this.floating,
+    this.animationDuration,
+    this.animationCurve,
   });
 
   /// Surface-level values like canvas padding and viewport indicators.
@@ -78,6 +84,17 @@ class DockableToolbarThemeData
   /// Drop target overlay values.
   final DockableToolbarDropTargetThemeData? dropTarget;
 
+  /// What differs while docked.
+  final DockableToolbarDockedThemeData? docked;
+
+  /// What differs while floating.
+  final DockableToolbarFloatingThemeData? floating;
+
+  /// How long things take to move to a new place, and to change between their
+  /// docked and floating looks. [Duration.zero] turns animation off.
+  final Duration? animationDuration;
+  final Curve? animationCurve;
+
   /// Creates defaults matching the package's current look for [scheme].
   factory DockableToolbarThemeData.fallback(ColorScheme scheme) {
     return DockableToolbarThemeData(
@@ -88,8 +105,6 @@ class DockableToolbarThemeData
       frame: DockableToolbarFrameThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(12),
-        floatingBorderColor: scheme.outline.withValues(alpha: 0.28),
-        floatingBorderWidth: 1,
         floatingInnerInset: 4,
         chromeInset: 2,
       ),
@@ -122,12 +137,17 @@ class DockableToolbarThemeData
         borderWidth: 1,
         borderRadius: BorderRadius.circular(5),
       ),
+      animationDuration: const Duration(milliseconds: 200),
+      animationCurve: Curves.easeOutCubic,
+      floating: DockableToolbarFloatingThemeData(
+        border: BorderSide(color: scheme.outline.withValues(alpha: 0.28)),
+      ),
       dropTarget: DockableToolbarDropTargetThemeData(
         color: WidgetStatePropertyAll<Color?>(
           scheme.primary.withValues(alpha: 0.14),
         ),
         radius: const Radius.circular(10),
-        thickness: 52,
+        thickness: 24,
       ),
     );
   }
@@ -150,6 +170,10 @@ class DockableToolbarThemeData
     DockableToolbarGripThemeData? grip,
     DockableToolbarOrientationToggleThemeData? orientationToggle,
     DockableToolbarDropTargetThemeData? dropTarget,
+    DockableToolbarDockedThemeData? docked,
+    DockableToolbarFloatingThemeData? floating,
+    Duration? animationDuration,
+    Curve? animationCurve,
   }) {
     return DockableToolbarThemeData(
       surface: surface ?? this.surface,
@@ -157,6 +181,10 @@ class DockableToolbarThemeData
       grip: grip ?? this.grip,
       orientationToggle: orientationToggle ?? this.orientationToggle,
       dropTarget: dropTarget ?? this.dropTarget,
+      docked: docked ?? this.docked,
+      floating: floating ?? this.floating,
+      animationDuration: animationDuration ?? this.animationDuration,
+      animationCurve: animationCurve ?? this.animationCurve,
     );
   }
 
@@ -176,6 +204,14 @@ class DockableToolbarThemeData
               .merge(other.orientationToggle),
       dropTarget: (dropTarget ?? const DockableToolbarDropTargetThemeData())
           .merge(other.dropTarget),
+      docked: (docked ?? const DockableToolbarDockedThemeData()).merge(
+        other.docked,
+      ),
+      floating: (floating ?? const DockableToolbarFloatingThemeData()).merge(
+        other.floating,
+      ),
+      animationDuration: other.animationDuration ?? animationDuration,
+      animationCurve: other.animationCurve ?? animationCurve,
     );
   }
 
@@ -201,6 +237,14 @@ class DockableToolbarThemeData
         other.dropTarget,
         t,
       ),
+      docked: DockableToolbarDockedThemeData.lerp(docked, other.docked, t),
+      floating: DockableToolbarFloatingThemeData.lerp(
+        floating,
+        other.floating,
+        t,
+      ),
+      animationDuration: t < 0.5 ? animationDuration : other.animationDuration,
+      animationCurve: t < 0.5 ? animationCurve : other.animationCurve,
     );
   }
 }

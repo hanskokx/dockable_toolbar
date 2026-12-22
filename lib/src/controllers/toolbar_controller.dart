@@ -1,27 +1,29 @@
-import 'package:dockable_toolbar/src/controllers/toolbar_controller_state.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
 import 'package:flutter/foundation.dart';
 
-/// Imperative controller for a [DockableToolbarSurface].
-///
-/// Hosts can use this to intentionally reposition an already-mounted toolbar
-/// by id without rebuilding the toolbar list. Commands are applied by the
-/// attached surface on the next frame.
+/// Moves toolbars of a `DockableToolbarSurface` from code.
 class DockableToolbarController extends ChangeNotifier {
-  /// Queues a placement update for the toolbar with [id].
+  final Map<String, DockableToolbarPlacement> _pending =
+      <String, DockableToolbarPlacement>{};
+
+  /// Moves, docks, floats or turns the toolbar with [id].
   ///
-  /// If no mounted toolbar currently matches [id], the command is ignored.
-  /// When multiple updates are queued for the same id before the surface
-  /// processes them, only the latest placement is applied.
+  /// A command given before a surface is attached waits for one. An [id] the
+  /// surface doesn't have is ignored. The latest command for an id wins.
   void setPlacement({
     required String id,
     required DockableToolbarPlacement placement,
   }) {
-    ToolbarControllerState.queuePlacementUpdate(
-      controller: this,
-      id: id,
-      placement: placement,
-    );
+    _pending[id] = placement;
     notifyListeners();
+  }
+
+  /// The commands not yet applied, which are dropped from the controller.
+  @internal
+  Map<String, DockableToolbarPlacement> takePending() {
+    final Map<String, DockableToolbarPlacement> taken =
+        Map<String, DockableToolbarPlacement>.of(_pending);
+    _pending.clear();
+    return taken;
   }
 }

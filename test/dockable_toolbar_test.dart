@@ -1,5 +1,5 @@
 import 'package:dockable_toolbar/dockable_toolbar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ---------------------------------------------------------------------------
@@ -14,6 +14,7 @@ Widget _harness({
   ValueChanged<EdgeInsets>? onDockedInsetsChanged,
 }) {
   return MaterialApp(
+    theme: ThemeData(splashFactory: NoSplash.splashFactory),
     home: Scaffold(
       body: SizedBox(
         width: width,
@@ -177,6 +178,7 @@ void main() {
     EdgeInsets? reportedInsets;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: SizedBox(
             width: 720,
@@ -323,6 +325,7 @@ void main() {
     late StateSetter setStateRef;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
@@ -383,6 +386,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
@@ -434,6 +438,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
@@ -496,6 +501,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
@@ -566,8 +572,7 @@ void main() {
         orientation: DockableToolbarOrientation.horizontal,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final Offset handlePos = tester.getTopLeft(
       find.byKey(const ValueKey<String>('dockable_toolbar_handle_toolbar')),
@@ -627,11 +632,15 @@ void main() {
   testWidgets('ThemeData extension updates frame color', (
     WidgetTester tester,
   ) async {
-    final ThemeData themed = ThemeData.light().withDockableToolbarTheme(
-      const DockableToolbarThemeData(
-        frame: DockableToolbarFrameThemeData(backgroundColor: Colors.orange),
-      ),
-    );
+    final ThemeData themed = ThemeData.light()
+        .withDockableToolbarTheme(
+          const DockableToolbarThemeData(
+            frame: DockableToolbarFrameThemeData(
+              backgroundColor: Colors.orange,
+            ),
+          ),
+        )
+        .copyWith(splashFactory: NoSplash.splashFactory);
     await tester.pumpWidget(
       MaterialApp(
         theme: themed,
@@ -661,11 +670,13 @@ void main() {
   testWidgets('Inherited theme overrides ThemeData extension values', (
     WidgetTester tester,
   ) async {
-    final ThemeData themed = ThemeData.light().withDockableToolbarTheme(
-      const DockableToolbarThemeData(
-        frame: DockableToolbarFrameThemeData(backgroundColor: Colors.red),
-      ),
-    );
+    final ThemeData themed = ThemeData.light()
+        .withDockableToolbarTheme(
+          const DockableToolbarThemeData(
+            frame: DockableToolbarFrameThemeData(backgroundColor: Colors.red),
+          ),
+        )
+        .copyWith(splashFactory: NoSplash.splashFactory);
     await tester.pumpWidget(
       MaterialApp(
         theme: themed,
@@ -704,6 +715,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: DockableToolbarTheme(
             data: const DockableToolbarThemeData(

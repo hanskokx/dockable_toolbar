@@ -1,6 +1,6 @@
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 @immutable
 class DockableToolbarDropTargetThemeData {
@@ -12,6 +12,9 @@ class DockableToolbarDropTargetThemeData {
 
   final WidgetStateProperty<Color?>? color;
   final Radius? radius;
+
+  /// How near an edge the pointer has to be for a drag to dock there. Anything
+  /// already docked takes a drop all over it, whatever this is.
   final double? thickness;
 
   DockableToolbarDropTargetThemeData copyWith({

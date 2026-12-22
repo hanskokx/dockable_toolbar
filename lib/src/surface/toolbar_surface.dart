@@ -1,383 +1,608 @@
-import 'package:dockable_toolbar/src/controllers/toolbar_command_controller.dart';
+import 'dart:math' as math;
+
 import 'package:dockable_toolbar/src/controllers/toolbar_controller.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_controller_lifecycle.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_controller_state.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_interaction_controller.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_layout_controller.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_placement_coordinator.dart';
-import 'package:dockable_toolbar/src/controllers/toolbar_surface_runtime_controller.dart';
-import 'package:dockable_toolbar/src/drag/drop_target.dart';
-import 'package:dockable_toolbar/src/drag/toolbar_drag_controller.dart';
-import 'package:dockable_toolbar/src/drag/toolbar_drag_session.dart';
+import 'package:dockable_toolbar/src/layout/toolbar_layout.dart';
 import 'package:dockable_toolbar/src/models/toolbar_entry.dart';
 import 'package:dockable_toolbar/src/models/toolbar_placement.dart';
-import 'package:dockable_toolbar/src/models/toolbar_state.dart';
-import 'package:dockable_toolbar/src/models/toolbar_state_store.dart';
-import 'package:dockable_toolbar/src/surface/toolbar_surface_stack_builder.dart';
+import 'package:dockable_toolbar/src/surface/drop_targets_painter.dart';
 import 'package:dockable_toolbar/src/theme/dockable_toolbar_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:dockable_toolbar/src/ui/dockable_frame.dart';
+import 'package:dockable_toolbar/src/ui/panel_frame.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
-/// Root widget that hosts and coordinates any number of dockable toolbars.
+/// Hosts any number of toolbars that can be dragged about and docked to the
+/// edges, around [child].
 ///
-/// Place this inside a [Stack] with [Positioned.fill] so that its layout
-/// bounds match the region toolbars should be constrained to (typically a
-/// canvas area). Each [DockableToolbarEntry] in [toolbars] becomes an
-/// independently draggable panel.
+/// Toolbars docked to the same edge sit one after another in the order of
+/// [toolbars], and start a new lane further in when the edge is full. The side
+/// docks fit between the top and bottom ones. A toolbar longer than the room it
+/// has scrolls.
 ///
-/// Toolbars can be added and removed from [toolbars] at runtime. The surface
-/// preserves placement for any [DockableToolbarEntry.id] that remains in the
-/// list; new ids start from their [DockableToolbarEntry.initialPlacement].
-///
-/// Drop targets for docking are shown only when at least one
-/// [DockableToolbarEntry.dockable] toolbar is actively being dragged.
-///
-/// An optional [controller] can reposition an already-mounted toolbar by id
-/// without changing the toolbar list. This is useful for restoring a saved
-/// layout after first mount or responding to other host-side commands.
+/// Toolbars can be added and removed at runtime. One whose
+/// [DockableToolbarEntry.id] stays keeps its placement; a new id starts from
+/// its [DockableToolbarEntry.initialPlacement].
 ///
 /// ```dart
-/// Positioned.fill(
-///   child: DockableToolbarSurface(
-///     toolbars: [
-///       DockableToolbarEntry(
-///         id: 'tools',
-///         builder: (context, orientation) => MyToolbar(orientation: orientation),
-///       ),
-///     ],
-///     onDockedInsetsChanged: (insets) { /* offset canvas */ },
-///   ),
+/// DockableToolbarSurface(
+///   toolbars: [
+///     DockableToolbarEntry(
+///       id: 'tools',
+///       builder: (context, orientation) => MyTools(orientation: orientation),
+///     ),
+///   ],
+///   child: const MyCanvas(),
 /// )
 /// ```
 class DockableToolbarSurface extends StatefulWidget {
   const DockableToolbarSurface({
     super.key,
     required this.toolbars,
+    this.child,
     this.canvasPadding = const EdgeInsets.all(8),
     this.controller,
     this.onDockedInsetsChanged,
   });
 
-  /// The toolbars to manage.
-  ///
-  /// Order is preserved in rendering (later entries are painted on top).
   final List<DockableToolbarEntry> toolbars;
 
-  /// Padding inset from the surface edges within which toolbars are clamped.
+  /// What the toolbars are over. It is laid out in the room the docked
+  /// toolbars leave.
+  final Widget? child;
+
+  /// The space kept between the toolbars and the edges of the surface.
   final EdgeInsets canvasPadding;
 
-  /// Optional imperative controller for updating live toolbar placement.
   final DockableToolbarController? controller;
 
-  /// Called whenever the aggregate insets required for docked toolbars change.
-  ///
-  /// Host widgets typically use this to offset the canvas so that docked
-  /// toolbars do not overlap the drawable area.
+  /// Told the room the docked toolbars take, for hosts that lay their content
+  /// out themselves instead of passing [child].
   final ValueChanged<EdgeInsets>? onDockedInsetsChanged;
 
   @override
   State<DockableToolbarSurface> createState() => _DockableToolbarSurfaceState();
 }
 
-// ---------------------------------------------------------------------------
-// Internal state helpers
-// ---------------------------------------------------------------------------
+class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
+    with SingleTickerProviderStateMixin {
+  final Map<String, ToolbarSlot> _slots = <String, ToolbarSlot>{};
+  ToolbarDrag? _drag;
+  EdgeInsets _insets = EdgeInsets.zero;
+  EdgeInsets? _reportedInsets;
+  bool _reportScheduled = false;
+  int _topDepth = 0;
 
-class _DockableToolbarSurfaceState extends State<DockableToolbarSurface> {
-  final ToolbarStateStore _toolbarStore = ToolbarStateStore();
-  final ToolbarDragSession _dragSession = ToolbarDragSession();
-  EdgeInsets _effectiveCanvasPadding = const EdgeInsets.all(8);
-  double _effectiveDropTargetThickness = 52;
-  late final ToolbarCommandController _commandController;
-  late final ToolbarControllerLifecycle _controllerLifecycle;
-  late final ToolbarDragController _dragController;
-  late final ToolbarInteractionController _interactionController;
-  late final ToolbarLayoutController _layoutController;
-  late final ToolbarPlacementCoordinator _placementCoordinator;
-  late final ToolbarSurfaceRuntimeController _runtimeController;
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    value: 1,
+  );
+  late CurvedAnimation _curved = CurvedAnimation(
+    parent: _motion,
+    curve: Curves.easeOutCubic,
+  );
+  Duration _duration = Duration.zero;
+
+  /// Call before changing where things sit, so they glide from where they are.
+  void _animate() {
+    if (_duration == Duration.zero) return;
+    for (final ToolbarSlot slot in _slots.values) {
+      slot.from = slot.shown;
+    }
+    _motion.forward(from: 0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
+    _duration = MediaQuery.maybeDisableAnimationsOf(context) ?? false
+        ? Duration.zero
+        : theme.animationDuration!;
+    _motion.duration = _duration;
+    if (_curved.curve != theme.animationCurve) {
+      _curved.dispose();
+      _curved = CurvedAnimation(parent: _motion, curve: theme.animationCurve!);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _toolbarStore.seed(widget.toolbars);
-    _commandController = ToolbarCommandController(
-      toolbarStore: _toolbarStore,
-      dragSession: _dragSession,
-      entries: () => widget.toolbars,
-    );
-    _controllerLifecycle = ToolbarControllerLifecycle(
-      isMounted: () => mounted,
-      hasPendingCommands: () => widget.controller == null
-          ? false
-          : ToolbarControllerState.hasPendingPlacementUpdates(
-              widget.controller!,
-            ),
-      applyWithBounds: (Size bounds) =>
-          _applyControllerPlacements(bounds: bounds),
-      onBoundsChanged: () {
-        _runtimeController.scheduleNormalization();
-        _controllerLifecycle.scheduleApply();
-      },
-    );
-    _dragController = ToolbarDragController(
-      toolbarStore: _toolbarStore,
-      dragSession: _dragSession,
-      entries: () => widget.toolbars,
-    );
-    _layoutController = ToolbarLayoutController(
-      toolbarStore: _toolbarStore,
-      dragSession: _dragSession,
-      entries: () => widget.toolbars,
-      canvasPadding: () => _effectiveCanvasPadding,
-      dropTargetThickness: () => _effectiveDropTargetThickness,
-    );
-    _interactionController = ToolbarInteractionController(
-      toolbarStore: _toolbarStore,
-      dragController: _dragController,
-      layoutController: _layoutController,
-      canvasPadding: () => _effectiveCanvasPadding,
-    );
-    _placementCoordinator = ToolbarPlacementCoordinator(
-      toolbarStore: _toolbarStore,
-      dragSession: _dragSession,
-      entries: () => widget.toolbars,
-    );
-    _runtimeController = ToolbarSurfaceRuntimeController(
-      isMounted: () => mounted,
-      currentBounds: () => _controllerLifecycle.lastLayoutBounds,
-      entries: () => widget.toolbars,
-      stateFor: _toolbarStore.stateFor,
-      setState: setState,
-      normalizeInBounds: (Size bounds) =>
-          _placementCoordinator.normalizePlacementsInBounds(
-            bounds: bounds,
-            normalizePlacement: _layoutController.normalizedPlacement,
-          ),
-      commitPlacementUpdates: (Iterable<String> changedIds) =>
-          _commitPlacementUpdates(changedIds: changedIds),
-      emitDockedInsets: () {
-        _placementCoordinator.emitDockedInsets(
-          canvasPadding: _effectiveCanvasPadding,
-          onDockedInsetsChanged: widget.onDockedInsetsChanged,
-        );
-      },
-    );
-    _controllerLifecycle.attach(widget.controller);
-    _controllerLifecycle.scheduleApply();
-    _runtimeController.scheduleSizeSync();
+    _syncSlots();
+    widget.controller?.addListener(_handleController);
+    _applyCommands();
   }
 
   @override
-  void didUpdateWidget(covariant DockableToolbarSurface oldWidget) {
+  void didUpdateWidget(DockableToolbarSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-
-    _controllerLifecycle.replaceController(
-      oldController: oldWidget.controller,
-      newController: widget.controller,
-    );
-
-    final List<String> removedIds = _toolbarStore.syncEntries(
-      oldEntries: oldWidget.toolbars,
-      newEntries: widget.toolbars,
-    );
-    for (final String id in removedIds) {
-      _dragSession.clearIfDragging(id);
+    // A toolbar added or removed moves its neighbors.
+    final List<String> before = <String>[
+      for (final DockableToolbarEntry entry in oldWidget.toolbars) entry.id,
+    ];
+    final List<String> after = <String>[
+      for (final DockableToolbarEntry entry in widget.toolbars) entry.id,
+    ];
+    if (!listEquals(before, after)) _animate();
+    _syncSlots();
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_handleController);
+      widget.controller?.addListener(_handleController);
+      _applyCommands();
     }
-
-    _runtimeController.scheduleSizeSync();
-    _runtimeController.scheduleNormalization();
-    _controllerLifecycle.scheduleApply();
   }
 
   @override
   void dispose() {
-    _controllerLifecycle.detach(widget.controller);
+    widget.controller?.removeListener(_handleController);
+    _curved.dispose();
+    _motion.dispose();
     super.dispose();
+  }
+
+  void _syncSlots() {
+    final Set<String> ids = <String>{};
+    for (final DockableToolbarEntry entry in widget.toolbars) {
+      final bool unique = ids.add(entry.id);
+      assert(unique, 'Two toolbars have the id "${entry.id}".');
+      final ToolbarSlot slot = _slots.putIfAbsent(
+        entry.id,
+        () => ToolbarSlot(entry.initialPlacement),
+      );
+      slot.placement = _allowed(entry, slot.placement);
+    }
+    _slots.removeWhere((String id, ToolbarSlot _) => !ids.contains(id));
+    if (_drag != null && !ids.contains(_drag!.id)) _drag = null;
+  }
+
+  /// [placement] as [entry] can have it.
+  DockableToolbarPlacement _allowed(
+    DockableToolbarEntry entry,
+    DockableToolbarPlacement placement,
+  ) {
+    if (!placement.isDocked) return placement;
+    final bool sideOnly =
+        entry is DockablePanelEntry &&
+        orientationForEdge(placement.dockEdge!) ==
+            DockableToolbarOrientation.horizontal;
+    if (!entry.dockable || sideOnly) {
+      return placement.copyWith(clearDock: true, dockLane: 0);
+    }
+    return placement.copyWith(
+      orientation: orientationForEdge(placement.dockEdge!),
+    );
+  }
+
+  void _handleController() {
+    _animate();
+    setState(_applyCommands);
+  }
+
+  void _applyCommands() {
+    final Map<String, DockableToolbarPlacement> commands =
+        widget.controller?.takePending() ??
+        const <String, DockableToolbarPlacement>{};
+    for (final DockableToolbarEntry entry in widget.toolbars) {
+      final DockableToolbarPlacement? placement = commands[entry.id];
+      if (placement == null) continue;
+      if (_drag?.id == entry.id) _drag = null;
+      _slots[entry.id]!
+        ..placement = _allowed(entry, placement)
+        ..anchor = null;
+    }
+  }
+
+  // Layout can't call back into the host, so it is told after the frame.
+  void _handleLayout(EdgeInsets insets) {
+    _insets = insets;
+    if (_reportScheduled) return;
+    _reportScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
+  }
+
+  void _report() {
+    _reportScheduled = false;
+    if (!mounted) return;
+    for (final DockableToolbarEntry entry in widget.toolbars) {
+      final ToolbarSlot? slot = _slots[entry.id];
+      if (slot == null || _drag?.id == entry.id) continue;
+      if (slot.placement == slot.reported) continue;
+      slot.reported = slot.placement;
+      entry.onPlacementChanged?.call(slot.placement);
+    }
+    if (_insets != _reportedInsets) {
+      _reportedInsets = _insets;
+      widget.onDockedInsetsChanged?.call(_insets);
+    }
+  }
+
+  // Not context.size, which refuses while a layout is pending.
+  RenderBox get _box => context.findRenderObject()! as RenderBox;
+
+  Offset _local(Offset global) => _box.globalToLocal(global);
+
+  void _startDrag(String id, DragStartDetails details) {
+    if (_drag != null) return;
+    final ToolbarSlot slot = _slots[id]!;
+    final Offset pointer = _local(details.globalPosition);
+    final Offset at = slot.shown ?? slot.topLeft;
+    // What is held follows the pointer, without lag.
+    slot.from = null;
+    setState(() {
+      _drag = ToolbarDrag(
+        id: id,
+        grab: pointer - at,
+        pointer: pointer,
+        orientation: slot.placement.orientation,
+      );
+      slot.placement = slot.placement.copyWith(
+        clearDock: true,
+        dockLane: 0,
+        offset: at,
+      );
+    });
+  }
+
+  void _updateDrag(DragUpdateDetails details, EdgeInsets padding) {
+    final ToolbarDrag? drag = _drag;
+    if (drag == null) return;
+    final Offset pointer = _local(details.globalPosition);
+    final DockableToolbarEntry entry = widget.toolbars.firstWhere(
+      (DockableToolbarEntry entry) => entry.id == drag.id,
+    );
+    final Rect area = padding.deflateRect(Offset.zero & _box.size);
+    final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
+    final bool panel = entry is DockablePanelEntry;
+    final DockableToolbarDockEdge? target = !entry.dockable
+        ? null
+        : _dockUnder(pointer, panel: panel) ??
+              dockEdgeAt(
+                pointer,
+                area,
+                theme.dropTarget!.thickness!,
+                edges: panel
+                    ? const <DockableToolbarDockEdge>[
+                        DockableToolbarDockEdge.left,
+                        DockableToolbarDockEdge.right,
+                      ]
+                    : DockableToolbarDockEdge.values,
+              );
+    final int index = target == null ? 0 : _dropIndex(target, pointer, panel);
+    if (target != drag.target || index != drag.index) {
+      _animate();
+    } else if (target == null) {
+      _slots[drag.id]!.from = null;
+    }
+    setState(() {
+      drag
+        ..pointer = pointer
+        ..target = target
+        ..index = index;
+    });
+  }
+
+  List<String> _docked(DockableToolbarDockEdge edge, {required bool panel}) =>
+      dockedIds(
+        edge,
+        ids: <String>[
+          for (final DockableToolbarEntry entry in widget.toolbars) entry.id,
+        ],
+        slots: _slots,
+        include: (String id) => widget.toolbars.any(
+          (DockableToolbarEntry entry) =>
+              entry.id == id && (entry is DockablePanelEntry) == panel,
+        ),
+        skip: _drag?.id,
+      );
+
+  /// The edge whose docked row or column the pointer is over. All of it takes a
+  /// drop, however little of it is filled.
+  DockableToolbarDockEdge? _dockUnder(Offset pointer, {required bool panel}) {
+    // The top and bottom docks run over the ends of the side ones.
+    for (final DockableToolbarDockEdge edge in const <DockableToolbarDockEdge>[
+      DockableToolbarDockEdge.top,
+      DockableToolbarDockEdge.bottom,
+      DockableToolbarDockEdge.left,
+      DockableToolbarDockEdge.right,
+    ]) {
+      Rect? covered;
+      for (final String id in _docked(edge, panel: panel)) {
+        final Rect rect = _slots[id]!.topLeft & _slots[id]!.size;
+        covered = covered?.expandToInclude(rect) ?? rect;
+      }
+      if (covered == null) continue;
+      final bool over =
+          orientationForEdge(edge) == DockableToolbarOrientation.horizontal
+          ? pointer.dy >= covered.top && pointer.dy <= covered.bottom
+          : pointer.dx >= covered.left && pointer.dx <= covered.right;
+      if (over) return edge;
+    }
+    return null;
+  }
+
+  /// How many of those docked to [edge] come before the pointer.
+  int _dropIndex(DockableToolbarDockEdge edge, Offset pointer, bool panel) {
+    int index = 0;
+    for (final String id in _docked(edge, panel: panel)) {
+      final Rect rect = _slots[id]!.topLeft & _slots[id]!.size;
+      final bool before = panel
+          ? rect.center.dy < pointer.dy
+          : switch (edge) {
+              // In an earlier lane, or earlier in this one.
+              DockableToolbarDockEdge.top =>
+                rect.bottom < pointer.dy ||
+                    (rect.top <= pointer.dy && rect.center.dx < pointer.dx),
+              DockableToolbarDockEdge.bottom =>
+                rect.top > pointer.dy ||
+                    (rect.bottom >= pointer.dy && rect.center.dx < pointer.dx),
+              DockableToolbarDockEdge.left =>
+                rect.right < pointer.dx ||
+                    (rect.left <= pointer.dx && rect.center.dy < pointer.dy),
+              DockableToolbarDockEdge.right =>
+                rect.left > pointer.dx ||
+                    (rect.right >= pointer.dx && rect.center.dy < pointer.dy),
+            };
+      if (before) index++;
+    }
+    return index;
+  }
+
+  void _endDrag() {
+    final ToolbarDrag? drag = _drag;
+    if (drag == null) return;
+    final ToolbarSlot slot = _slots[drag.id]!;
+    _animate();
+    // Let go in the open, it stays put.
+    if (drag.target == null) slot.from = null;
+    setState(() {
+      final DockableToolbarDockEdge? target = drag.target;
+      if (target != null) {
+        final bool panel = widget.toolbars.any(
+          (DockableToolbarEntry entry) =>
+              entry.id == drag.id && entry is DockablePanelEntry,
+        );
+        // Number the whole edge, so the order holds between runs.
+        final List<String> order = _docked(target, panel: panel);
+        order.insert(math.min(drag.index, order.length), drag.id);
+        for (final (int index, String id) in order.indexed) {
+          _slots[id]!.placement = _slots[id]!.placement.copyWith(
+            dockIndex: index,
+          );
+        }
+      }
+      _drag = null;
+      slot
+        ..anchor = null
+        ..placement = drag.target == null
+            // From the pointer: a quick drag can end before a layout.
+            ? slot.placement.copyWith(
+                offset: drag.pointer - drag.grab,
+                dockIndex: 0,
+                dockLane: 0,
+                orientation: drag.orientation,
+              )
+            : slot.placement.copyWith(
+                dockEdge: drag.target,
+                orientation: orientationForEdge(drag.target!),
+              );
+    });
+  }
+
+  void _raise(String id) {
+    final ToolbarSlot slot = _slots[id]!;
+    if (slot.depth == _topDepth && _topDepth > 0) return;
+    setState(() => slot.depth = ++_topDepth);
+  }
+
+  void _toggleCollapsed(String id) {
+    final ToolbarSlot slot = _slots[id]!;
+    _animate();
+    setState(() {
+      slot
+        ..anchor = null
+        ..placement = slot.placement.copyWith(
+          collapsed: !slot.placement.collapsed,
+          offset: slot.topLeft,
+        );
+    });
+  }
+
+  // Takes the size on screen, so the first movement starts from what is seen.
+  void _startResize(String id) {
+    final ToolbarSlot slot = _slots[id]!;
+    setState(() {
+      slot
+        ..anchor = null
+        ..placement = slot.placement.copyWith(
+          size: slot.size,
+          offset: slot.topLeft,
+        );
+    });
+  }
+
+  /// A docked panel is resized by the inner edge of its column, which changes
+  /// the width of every panel in it. A floating one is resized by its corner.
+  void _resize(DockablePanelEntry panel, Offset delta) {
+    final ToolbarSlot slot = _slots[panel.id]!;
+    final DockableToolbarDockEdge? edge = slot.placement.dockEdge;
+    final Size from = slot.placement.size ?? slot.size;
+    setState(() {
+      if (edge == null) {
+        slot
+          ..anchor = null
+          ..placement = slot.placement.copyWith(
+            size: Size(
+              math.max(panel.minSize.width, from.width + delta.dx),
+              math.max(panel.minSize.height, from.height + delta.dy),
+            ),
+          );
+        return;
+      }
+      final double width = math.max(
+        panel.minSize.width,
+        from.width +
+            (edge == DockableToolbarDockEdge.left ? delta.dx : -delta.dx),
+      );
+      for (final DockableToolbarEntry other in widget.toolbars) {
+        final ToolbarSlot peer = _slots[other.id]!;
+        if (other is! DockablePanelEntry || peer.placement.dockEdge != edge) {
+          continue;
+        }
+        peer.placement = peer.placement.copyWith(
+          size: Size(width, (peer.placement.size ?? other.initialSize).height),
+        );
+      }
+    });
+  }
+
+  void _toggleOrientation(String id) {
+    final ToolbarSlot slot = _slots[id]!;
+    _animate();
+    setState(() {
+      slot
+        ..anchor = null
+        ..placement = slot.placement.copyWith(
+          orientation:
+              slot.placement.orientation ==
+                  DockableToolbarOrientation.horizontal
+              ? DockableToolbarOrientation.vertical
+              : DockableToolbarOrientation.horizontal,
+        );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final DockableToolbarThemeData resolvedTheme = DockableToolbarTheme.of(
-      context,
-    );
-    final DockableToolbarThemeData? maybeTheme = DockableToolbarTheme.maybeOf(
-      context,
-    );
-    _effectiveCanvasPadding =
-        maybeTheme?.surface?.canvasPadding ?? widget.canvasPadding;
-    _effectiveDropTargetThickness = resolvedTheme.dropTarget!.thickness!;
+    final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
+    final EdgeInsets padding =
+        DockableToolbarTheme.maybeOf(context)?.surface?.canvasPadding ??
+        widget.canvasPadding;
+    final ToolbarDrag? drag = _drag;
+    final List<Widget> bars = <Widget>[];
+    final List<(int, Widget)> floating = <(int, Widget)>[];
+    Widget? dragged;
 
-    if (widget.toolbars.isEmpty) {
-      return const SizedBox.expand();
-    }
-
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final Size bounds = constraints.biggest;
-        _controllerLifecycle.handleLayoutBoundsChanged(bounds);
-
-        // Check whether any orientation changed since the last build and
-        // reschedule a size sync if so.
-        bool orientationChanged = false;
-        for (final DockableToolbarEntry entry in widget.toolbars) {
-          final ToolbarState? state = _toolbarStore.stateFor(entry.id);
-          if (state == null) {
-            continue;
-          }
-          final DockableToolbarOrientation effective = _layoutController
-              .effectiveOrientation(id: entry.id, entry: entry);
-          if (_toolbarStore.updateKnownOrientation(entry.id, effective)) {
-            orientationChanged = true;
-          }
+    for (final DockableToolbarEntry entry in widget.toolbars) {
+      final ToolbarSlot slot = _slots[entry.id]!;
+      final bool dragging = drag?.id == entry.id;
+      // A toolbar held over a dock already has its docked shape there.
+      final bool docked = dragging
+          ? drag!.target != null && entry is! DockablePanelEntry
+          : slot.placement.isDocked;
+      final DockableToolbarOrientation orientation =
+          dragging && drag!.target != null
+          ? orientationForEdge(drag.target!)
+          : slot.placement.orientation;
+      final Widget bar = LayoutId(
+        key: ValueKey<String>('dockable_toolbar_positioned_${entry.id}'),
+        id: toolbarLayoutId(entry.id),
+        child: entry is DockablePanelEntry
+            ? Listener(
+                onPointerDown: (_) => _raise(entry.id),
+                // Seen through over a column, so the line below it shows.
+                child: Opacity(
+                  opacity: dragging && drag!.target != null ? 0.6 : 1,
+                  child: DockablePanelFrame(
+                    panel: entry,
+                    dockEdge: docked ? slot.placement.dockEdge : null,
+                    collapsed: slot.placement.collapsed,
+                    ignoreContentPointer: drag != null,
+                    onPanStart: (DragStartDetails details) =>
+                        _startDrag(entry.id, details),
+                    onPanUpdate: (DragUpdateDetails details) =>
+                        _updateDrag(details, padding),
+                    onPanEnd: _endDrag,
+                    onToggleCollapsed: () => _toggleCollapsed(entry.id),
+                    onResizeStart: () => _startResize(entry.id),
+                    onResize: (Offset delta) => _resize(entry, delta),
+                  ),
+                ),
+              )
+            : Opacity(
+                // Held over a dock, its tint shows through.
+                opacity: dragging && drag!.target != null ? 0.75 : 1,
+                child: DockableFrame(
+                  orientation: orientation,
+                  isFloating: !docked,
+                  handleKey: ValueKey<String>(
+                    'dockable_toolbar_handle_${entry.id}',
+                  ),
+                  handleLabel: entry.dragHandleLabel,
+                  floatingOrientationToggleKey: ValueKey<String>(
+                    'dockable_toolbar_orientation_toggle_${entry.id}',
+                  ),
+                  showFloatingOrientationToggle:
+                      entry.showOrientationToggle && !docked,
+                  orientationToggleTooltip: entry.orientationToggleTooltip,
+                  showTooltips: drag == null,
+                  ignoreContentPointer: drag != null,
+                  onFloatingToggleOrientation: () =>
+                      _toggleOrientation(entry.id),
+                  onPanStart: (DragStartDetails details) =>
+                      _startDrag(entry.id, details),
+                  onPanUpdate: (DragUpdateDetails details) =>
+                      _updateDrag(details, padding),
+                  onPanEnd: _endDrag,
+                  child: entry.builder(context, orientation),
+                ),
+              ),
+      );
+      if (dragging) {
+        dragged = bar;
+      } else {
+        if (entry is DockablePanelEntry && !docked) {
+          floating.add((slot.depth, bar));
+        } else {
+          bars.add(bar);
         }
-        if (orientationChanged) {
-          _runtimeController.scheduleSizeSync();
-        }
-
-        // Compute drop targets for the active drag (only for dockable panels).
-        final List<DropTarget> activeDropTargets =
-            _dragSession.draggingId != null &&
-                _layoutController.isDockable(_dragSession.draggingId!)
-            ? _layoutController.visibleDropTargets(bounds: bounds)
-            : const <DropTarget>[];
-
-        return ToolbarSurfaceStackBuilder(
-          bounds: bounds,
-          toolbars: widget.toolbars,
-          activeDropTargets: activeDropTargets,
-          dragActive: _dragSession.isActive,
-          hoveredDropEdge: _dragSession.hoveredDropTarget?.edge,
-          stateFor: _toolbarStore.stateFor,
-          resolveTopLeft: (String id, Size panelBounds) =>
-              _layoutController.resolvedTopLeft(id: id, bounds: panelBounds),
-          effectiveOrientation: (String id, DockableToolbarEntry entry) =>
-              _layoutController.effectiveOrientation(id: id, entry: entry),
-          isDragging: _dragSession.isDragging,
-          onToggleOrientation: _toggleOrientation,
-          onPanStart: (String id, DragStartDetails details) =>
-              _startDrag(id: id, bounds: bounds, details: details),
-          onPanUpdate: (DragUpdateDetails details) =>
-              _updateDrag(details: details, bounds: bounds),
-          onPanEnd: () => _endDrag(bounds: bounds),
-        );
-      },
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // Controller
-  // -------------------------------------------------------------------------
-
-  void _applyControllerPlacements({required Size bounds}) {
-    final Map<String, DockableToolbarPlacement> requestedPlacements =
-        widget.controller == null
-        ? <String, DockableToolbarPlacement>{}
-        : ToolbarControllerState.takePendingPlacementUpdates(
-            widget.controller!,
-          );
-    if (requestedPlacements.isEmpty) {
-      return;
-    }
-
-    ToolbarCommandApplyResult applyResult = ToolbarCommandApplyResult.empty;
-
-    setState(() {
-      applyResult = _commandController.applyRequestedPlacements(
-        requestedPlacements: requestedPlacements,
-        bounds: bounds,
-        canvasPadding: _effectiveCanvasPadding,
-        normalizePlacement: _layoutController.normalizedPlacement,
-      );
-    });
-
-    _commitPlacementUpdates(
-      changedIds: applyResult.changedIds,
-      sizeSyncNeeded: applyResult.sizeSyncNeeded,
-    );
-  }
-
-  void _toggleOrientation(String id) {
-    bool changed = false;
-    setState(() {
-      changed = _interactionController.toggleFloatingOrientation(id);
-    });
-    if (!changed) {
-      return;
-    }
-    _commitPlacementUpdates(changedIds: <String>[id], sizeSyncNeeded: true);
-  }
-
-  // -------------------------------------------------------------------------
-  // Drag
-  // -------------------------------------------------------------------------
-
-  void _startDrag({
-    required String id,
-    required Size bounds,
-    required DragStartDetails details,
-  }) {
-    final Offset? pointerOffset = _globalToLocal(details.globalPosition);
-
-    setState(() {
-      _interactionController.startDrag(
-        id: id,
-        bounds: bounds,
-        pointerOffset: pointerOffset,
-      );
-    });
-  }
-
-  void _updateDrag({required DragUpdateDetails details, required Size bounds}) {
-    final Offset? pointerOffset = _globalToLocal(details.globalPosition);
-    if (pointerOffset == null) {
-      return;
-    }
-
-    setState(() {
-      _interactionController.updateDrag(
-        bounds: bounds,
-        pointerOffset: pointerOffset,
-      );
-    });
-  }
-
-  void _endDrag({required Size bounds}) {
-    List<String> changedIds = const <String>[];
-
-    setState(() {
-      changedIds = _interactionController.endDrag(bounds: bounds);
-    });
-
-    if (changedIds.isNotEmpty) {
-      _commitPlacementUpdates(changedIds: changedIds);
-    }
-  }
-
-  void _commitPlacementUpdates({
-    required Iterable<String> changedIds,
-    bool sizeSyncNeeded = false,
-  }) {
-    _placementCoordinator.commitPlacementUpdates(
-      changedIds: changedIds,
-      sizeSyncNeeded: sizeSyncNeeded,
-      scheduleSizeSync: _runtimeController.scheduleSizeSync,
-      canvasPadding: _effectiveCanvasPadding,
-      onDockedInsetsChanged: widget.onDockedInsetsChanged,
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // Geometry helpers
-  // -------------------------------------------------------------------------
-
-  Offset? _globalToLocal(Offset globalPosition) {
-    try {
-      final RenderBox? box = context.findRenderObject() as RenderBox?;
-      if (box == null || !box.attached) {
-        return null;
       }
-      return box.globalToLocal(globalPosition);
-    } catch (_) {
-      return null;
     }
+    floating.sort(((int, Widget) a, (int, Widget) b) => a.$1.compareTo(b.$1));
+
+    return CustomMultiChildLayout(
+      delegate: ToolbarLayoutDelegate(
+        ids: <String>[
+          for (final DockableToolbarEntry entry in widget.toolbars) entry.id,
+        ],
+        panels: <String, Size>{
+          for (final DockableToolbarEntry entry in widget.toolbars)
+            if (entry is DockablePanelEntry) entry.id: entry.initialSize,
+        },
+        slots: _slots,
+        drag: drag,
+        padding: padding,
+        dockPadding: theme.docked?.padding ?? padding,
+        spacing: theme.docked?.spacing ?? 4,
+        onLayout: _handleLayout,
+        motion: _curved,
+      ),
+      children: <Widget>[
+        if (widget.child != null)
+          LayoutId(id: contentLayoutId, child: widget.child!),
+        ...bars,
+        for (final (int _, Widget panel) in floating) panel,
+        LayoutId(
+          key: const ValueKey<String>('dockable_toolbar_drop_targets_layer'),
+          id: targetsLayoutId,
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: drag?.target == null
+                  ? null
+                  : DropTargetsPainter(
+                      drag: drag!,
+                      color:
+                          theme.dropTarget!.color!.resolve(<WidgetState>{
+                            WidgetState.dragged,
+                            WidgetState.selected,
+                          }) ??
+                          const Color(0x00000000),
+                      radius: theme.dropTarget!.radius!,
+                    ),
+            ),
+          ),
+        ),
+        ?dragged,
+      ],
+    );
   }
 }

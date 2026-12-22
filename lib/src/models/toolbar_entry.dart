@@ -19,6 +19,7 @@ class DockableToolbarEntry {
     this.onPlacementChanged,
     this.showOrientationToggle = true,
     this.orientationToggleTooltip = '',
+    this.dragHandleLabel = '',
   });
 
   /// Stable identifier used to track placement state across rebuilds.
@@ -60,4 +61,53 @@ class DockableToolbarEntry {
 
   /// Tooltip shown on the orientation toggle button.
   final String orientationToggleTooltip;
+
+  /// What screen readers call the grip the toolbar is dragged by.
+  final String dragHandleLabel;
+}
+
+/// A panel of a [DockableToolbarSurface], such as a list of layers: a titled box
+/// that floats or docks to the left or right, and can be resized, collapsed
+/// and closed.
+///
+/// [builder] is given a bounded box to fill, and always
+/// [DockableToolbarOrientation.vertical]. It is not built while the panel is
+/// collapsed, so keep state that has to last outside it.
+@immutable
+class DockablePanelEntry extends DockableToolbarEntry {
+  const DockablePanelEntry({
+    required super.id,
+    required super.builder,
+    required this.title,
+    super.dockable,
+    super.initialPlacement = const DockableToolbarPlacement(
+      offset: Offset(16, 16),
+      orientation: DockableToolbarOrientation.vertical,
+    ),
+    super.onPlacementChanged,
+    super.dragHandleLabel,
+    this.initialSize = const Size(260, 280),
+    this.minSize = const Size(180, 120),
+    this.onClose,
+    this.closeLabel = '',
+    this.collapseLabel = '',
+    this.expandLabel = '',
+  }) : super(showOrientationToggle: false);
+
+  final String title;
+
+  /// The size until the user resizes the panel.
+  final Size initialSize;
+
+  /// The smallest size the user can resize the panel to.
+  final Size minSize;
+
+  /// Shows a close button that calls this. The host closes the panel by
+  /// leaving it out of the list.
+  final VoidCallback? onClose;
+
+  /// Tooltips of the title bar buttons.
+  final String closeLabel;
+  final String collapseLabel;
+  final String expandLabel;
 }
