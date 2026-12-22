@@ -36,6 +36,7 @@ Future<void> _pump(
   WidgetTester tester,
   List<DockableToolbarEntry> entries, [
   DockableToolbarThemeData? look,
+  bool optedIn = true,
 ]) async {
   tester.view.physicalSize = const Size(800, 600);
   tester.view.devicePixelRatio = 1;
@@ -45,6 +46,8 @@ Future<void> _pump(
       theme: look == null ? null : ThemeData().withDockableToolbarTheme(look),
       home: Scaffold(
         body: DockableToolbarSurface(
+          tabbedPanels: optedIn,
+          resizablePanels: optedIn,
           toolbars: entries,
           child: const SizedBox.expand(),
         ),
@@ -191,6 +194,9 @@ void main() {
   testWidgets('a docked grip shows while the pointer is over the toolbar', (
     WidgetTester tester,
   ) async {
+    const DockableToolbarThemeData fading = DockableToolbarThemeData(
+      docked: DockableToolbarDockedThemeData(hideGripUntilHover: true),
+    );
     await _pump(tester, <DockableToolbarEntry>[
       DockableToolbarEntry(
         id: 't',
@@ -205,7 +211,7 @@ void main() {
           height: 40,
         ),
       ),
-    ]);
+    ], fading);
     double shown() =>
         tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
     // With no mouse there is no hover to wait for.
@@ -260,5 +266,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(_rect(tester, 'a').height, 40);
     expect(find.text('expand'), findsOneWidget);
+  });
+
+  testWidgets('tabs and dividers are off unless asked for', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      <DockableToolbarEntry>[_panel('a'), _panel('b')],
+      null,
+      false,
+    );
+    expect(_key('dockable_panel_split_a'), findsNothing);
+
+    await _drag(
+      tester,
+      _key('dockable_toolbar_handle_b'),
+      _rect(tester, 'a').center,
+    );
+
+    expect(_key('dockable_toolbar_positioned_b'), findsOneWidget);
+    expect(_key('dockable_panel_tab_b'), findsNothing);
+    expect(_saved['b']!.tabOf, isNull);
   });
 }

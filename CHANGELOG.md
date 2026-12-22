@@ -1,12 +1,13 @@
 ## 1.2.0
 
-- Drop a panel on the middle of another to tab them together. Drag a tab away to
-  make it a panel again.
-- Drag the divider between two docked panels to resize them.
+- `DockableToolbarSurface.tabbedPanels`: drop a panel on the middle of another
+  to tab them together, and drag a tab away to make it a panel again.
+- `DockableToolbarSurface.resizablePanels`: drag the divider between two docked
+  panels to resize them.
 - `DockablePanelEntry.contentHeight` says how much room a panel's content needs.
   A shorter panel scrolls it.
-- A docked toolbar's grip fades in while the pointer is over the toolbar. Set
-  `DockableToolbarDockedThemeData.hideGripUntilHover` to false to keep it shown.
+- With `DockableToolbarDockedThemeData.hideGripUntilHover`, a docked toolbar's
+  grip fades in while the pointer is over the toolbar.
 - `DockableToolbarPlacement` has new `flex`, `tabOf`, `tabIndex` and `activeTab`
   fields, saved with the rest.
 - `DockableToolbarThemeData.panel` styles panel title bars and tabs, and can

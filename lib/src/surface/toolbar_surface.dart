@@ -44,6 +44,8 @@ class DockableToolbarSurface extends StatefulWidget {
     this.canvasPadding = const EdgeInsets.all(8),
     this.controller,
     this.onDockedInsetsChanged,
+    this.tabbedPanels = false,
+    this.resizablePanels = false,
   });
 
   final List<DockableToolbarEntry> toolbars;
@@ -60,6 +62,13 @@ class DockableToolbarSurface extends StatefulWidget {
   /// Told the room the docked toolbars take, for hosts that lay their content
   /// out themselves instead of passing [child].
   final ValueChanged<EdgeInsets>? onDockedInsetsChanged;
+
+  /// Whether a panel dropped on the middle of another becomes a tab of it.
+  /// While false, placements that name tabs are shown as panels of their own.
+  final bool tabbedPanels;
+
+  /// Whether the divider between two docked panels can be dragged.
+  final bool resizablePanels;
 
   @override
   State<DockableToolbarSurface> createState() => _DockableToolbarSurfaceState();
@@ -185,7 +194,10 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
   /// The panel [entry] is a tab of, or null when it stands alone.
   String? _hostOf(DockableToolbarEntry entry) {
     final String? host = _slots[entry.id]?.placement.tabOf;
-    if (host == null || host == entry.id || entry is! DockablePanelEntry) {
+    if (!widget.tabbedPanels ||
+        host == null ||
+        host == entry.id ||
+        entry is! DockablePanelEntry) {
       return null;
     }
     if (_panelEntry(host) == null) return null;
@@ -456,7 +468,9 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
     final Rect area = padding.deflateRect(Offset.zero & _box.size);
     final DockableToolbarThemeData theme = DockableToolbarTheme.of(context);
     final bool panel = entry is DockablePanelEntry;
-    final String? tab = panel ? _tabUnder(pointer, drag.id) : null;
+    final String? tab = panel && widget.tabbedPanels
+        ? _tabUnder(pointer, drag.id)
+        : null;
     final DockableToolbarDockEdge? target = !entry.dockable || tab != null
         ? null
         : _dockUnder(pointer, panel: panel) ??
@@ -694,13 +708,16 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
   }) {
     final List<DockablePanelEntry> tabs = <DockablePanelEntry>[
       host,
-      ..._members(host.id),
+      if (widget.tabbedPanels) ..._members(host.id),
     ];
     final DockableToolbarDockEdge? edge = docked
         ? slot.placement.dockEdge
         : null;
     DockablePanelEntry? below;
-    if (edge != null && !dragging && !slot.placement.collapsed) {
+    if (widget.resizablePanels &&
+        edge != null &&
+        !dragging &&
+        !slot.placement.collapsed) {
       final List<String> column = _openColumn(edge);
       final int next = column.indexOf(host.id) + 1;
       if (next > 0 && next < column.length) below = _panelEntry(column[next]);
@@ -838,15 +855,19 @@ class _DockableToolbarSurfaceState extends State<DockableToolbarSurface>
         needs: <String, double>{
           for (final DockableToolbarEntry entry in shown)
             if (entry is DockablePanelEntry)
-              entry.id: <DockablePanelEntry>[entry, ..._members(entry.id)].fold(
-                0,
-                (double need, DockablePanelEntry tab) => math.max(
-                  need,
-                  tab.contentHeight == null
-                      ? 0
-                      : tab.contentHeight! + _headerHeight,
-                ),
-              ),
+              entry.id:
+                  <DockablePanelEntry>[
+                    entry,
+                    if (widget.tabbedPanels) ..._members(entry.id),
+                  ].fold(
+                    0,
+                    (double need, DockablePanelEntry tab) => math.max(
+                      need,
+                      tab.contentHeight == null
+                          ? 0
+                          : tab.contentHeight! + _headerHeight,
+                    ),
+                  ),
         },
         slots: _slots,
         drag: drag,

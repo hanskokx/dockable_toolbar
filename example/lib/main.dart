@@ -10,6 +10,7 @@ const DockableToolbarThemeData _toolbarTheme = DockableToolbarThemeData(
     borderRadius: BorderRadius.all(Radius.circular(4)),
     padding: EdgeInsets.zero,
     spacing: 0,
+    hideGripUntilHover: true,
   ),
 );
 
@@ -170,6 +171,8 @@ class _EditorPageState extends State<EditorPage> {
       ),
       body: DockableToolbarSurface(
         controller: _controller,
+        tabbedPanels: true,
+        resizablePanels: true,
         toolbars: <DockableToolbarEntry>[
           DockableToolbarEntry(
             id: 'tools',
@@ -206,6 +209,7 @@ class _EditorPageState extends State<EditorPage> {
               DockablePanelEntry(
                 id: panel.key,
                 title: panel.value,
+                contentHeight: panel.key == 'color' ? 280 : null,
                 dragHandleLabel: 'Move ${panel.value}',
                 closeLabel: 'Close',
                 collapseLabel: 'Collapse',

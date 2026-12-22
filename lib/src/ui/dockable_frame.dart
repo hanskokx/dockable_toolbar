@@ -121,7 +121,7 @@ class DockableFrame extends StatelessWidget {
         ? gripArea
         : Semantics(label: handleLabel, child: gripArea);
     final bool reveals =
-        !isFloating && (theme.docked?.hideGripUntilHover ?? true);
+        !isFloating && (theme.docked?.hideGripUntilHover ?? false);
     final Widget grip = _GripFade(
       reveals: reveals,
       duration: MediaQuery.maybeDisableAnimationsOf(context) ?? false

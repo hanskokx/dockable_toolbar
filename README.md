@@ -110,8 +110,9 @@ fill.
 | `closeLabel`, `collapseLabel`, `expandLabel` | Tooltips of the buttons. |
 
 - Panels docked to one side share its height, inside any toolbars docked there.
-  Drag the divider between two to change their shares.
-- Drop a panel on the middle of another to make it a tab there, or near the top
+  With `resizablePanels: true` on the surface, drag the divider between two to
+  change their shares.
+- With `tabbedPanels: true`, drop a panel on the middle of another to make it a tab there, or near the top
   or bottom edge to dock it before or after. Drag a tab away to make it a panel
   again.
 - Over a column, a highlight shows the room a panel will take, and a line shows
@@ -202,8 +203,8 @@ An edge with something docked to it is filled from end to end in the docked
 background color. `DockableToolbarDockedThemeData.stripColor` changes that
 color, and `Colors.transparent` turns the fill off.
 
-A docked toolbar's grip fades in while the pointer is over the toolbar, where
-there is a mouse. Set `hideGripUntilHover: false` to keep it shown. Docked
+With `hideGripUntilHover: true`, a docked toolbar's grip fades in while the
+pointer is over the toolbar, where there is a mouse. Docked
 panels and toolbars have no outline unless `docked.border` sets one.
 
 ### Panel title bars and tabs

@@ -78,7 +78,7 @@ class DockableToolbarDockedThemeData {
   final Color? stripColor;
 
   /// Whether a docked toolbar's grip shows only while the pointer is over the
-  /// toolbar. Defaults to true. It always shows where there is no mouse.
+  /// toolbar. Defaults to false. It always shows where there is no mouse.
   final bool? hideGripUntilHover;
 
   DockableToolbarDockedThemeData merge(DockableToolbarDockedThemeData? other) =>
