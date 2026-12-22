@@ -1,6 +1,6 @@
 # dockable_toolbar
 
-![Toolbars and panels being dragged, docked, resized and reset](doc/demo.gif)
+![Toolbars and panels being docked and resized, and panels being tabbed, reordered and torn off](doc/demo.gif)
 
 Toolbars and panels for Flutter that can be dragged about, docked to the edges
 and put back where they were, like the ones in an image editor.
