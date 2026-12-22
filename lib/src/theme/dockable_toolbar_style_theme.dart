@@ -59,6 +59,7 @@ class DockableToolbarDockedThemeData {
     this.padding,
     this.spacing,
     this.stripColor,
+    this.hideGripUntilHover,
   });
 
   final Color? backgroundColor;
@@ -76,6 +77,10 @@ class DockableToolbarDockedThemeData {
   /// to end. Defaults to the docked background color.
   final Color? stripColor;
 
+  /// Whether a docked toolbar's grip shows only while the pointer is over the
+  /// toolbar. Defaults to true. It always shows where there is no mouse.
+  final bool? hideGripUntilHover;
+
   DockableToolbarDockedThemeData merge(DockableToolbarDockedThemeData? other) =>
       DockableToolbarDockedThemeData(
         backgroundColor: other?.backgroundColor ?? backgroundColor,
@@ -84,6 +89,7 @@ class DockableToolbarDockedThemeData {
         padding: other?.padding ?? padding,
         spacing: other?.spacing ?? spacing,
         stripColor: other?.stripColor ?? stripColor,
+        hideGripUntilHover: other?.hideGripUntilHover ?? hideGripUntilHover,
       );
 
   static DockableToolbarDockedThemeData? lerp(
@@ -109,6 +115,9 @@ class DockableToolbarDockedThemeData {
       padding: EdgeInsets.lerp(a?.padding, b?.padding, t),
       spacing: lerpDouble(a?.spacing, b?.spacing, t),
       stripColor: Color.lerp(a?.stripColor, b?.stripColor, t),
+      hideGripUntilHover: t < 0.5
+          ? a?.hideGripUntilHover
+          : b?.hideGripUntilHover,
     );
   }
 }

@@ -102,6 +102,7 @@ class DockablePanelEntry extends DockableToolbarEntry {
     super.dragHandleLabel,
     this.initialSize = const Size(260, 280),
     this.minSize = const Size(180, 120),
+    this.contentHeight,
     this.onClose,
     this.closeLabel = '',
     this.collapseLabel = '',
@@ -115,6 +116,11 @@ class DockablePanelEntry extends DockableToolbarEntry {
 
   /// The smallest size the user can resize the panel to.
   final Size minSize;
+
+  /// The height the content needs to be whole. A shorter panel scrolls it, and
+  /// a docked column gives it this much while there is room for every panel's.
+  /// Null fits the content to the panel.
+  final double? contentHeight;
 
   /// Shows a close button that calls this. The host closes the panel by
   /// leaving it out of the list.

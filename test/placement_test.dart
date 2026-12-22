@@ -16,6 +16,10 @@ void main() {
       dockIndex: 2,
       size: Size(200, 300),
       collapsed: true,
+      flex: 250,
+      tabOf: 'host',
+      tabIndex: 2,
+      activeTab: 'other',
     );
     final DockableToolbarPlacement? read = DockableToolbarPlacement.fromJson(
       placement.toJson(),
@@ -46,6 +50,10 @@ void main() {
       _base.copyWith(dockIndex: 1),
       _base.copyWith(size: const Size(1, 1)),
       _base.copyWith(collapsed: true),
+      _base.copyWith(flex: 1),
+      _base.copyWith(tabOf: 'host'),
+      _base.copyWith(tabIndex: 1),
+      _base.copyWith(activeTab: 'other'),
     ]) {
       expect(other, isNot(_base));
     }

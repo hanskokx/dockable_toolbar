@@ -105,10 +105,15 @@ fill.
 | --- | --- |
 | `title` | Shown in the title bar, which is what drags the panel. |
 | `initialSize`, `minSize` | Its size, and how small it can be made. |
+| `contentHeight` | The room its content needs. A shorter panel scrolls it. |
 | `onClose` | Adds a close button. Close the panel by leaving it out of the list. |
 | `closeLabel`, `collapseLabel`, `expandLabel` | Tooltips of the buttons. |
 
 - Panels docked to one side share its height, inside any toolbars docked there.
+  Drag the divider between two to change their shares.
+- Drop a panel on the middle of another to make it a tab there, or near the top
+  or bottom edge to dock it before or after. Drag a tab away to make it a panel
+  again.
 - Over a column, a highlight shows the room a panel will take, and a line shows
   which neighbors it goes between. That order is part of the placement.
 - Drag the inner edge of a docked column to change its width, or the corner of a
@@ -196,6 +201,10 @@ const DockableToolbarThemeData(
 An edge with something docked to it is filled from end to end in the docked
 background color. `DockableToolbarDockedThemeData.stripColor` changes that
 color, and `Colors.transparent` turns the fill off.
+
+A docked toolbar's grip fades in while the pointer is over the toolbar, where
+there is a mouse. Set `hideGripUntilHover: false` to keep it shown. Docked
+panels and toolbars have no outline unless `docked.border` sets one.
 
 ### Animation
 
